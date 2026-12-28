@@ -12,7 +12,7 @@ Capture, mark up and share in seconds, in the spirit of [Shottr](https://shottr.
 ![Swift 6](https://img.shields.io/badge/Swift-6-F05138?logo=swift&logoColor=white)
 [![MIT License](https://img.shields.io/badge/license-MIT-2F81F7)](LICENSE)
 
-[Download](https://github.com/juan-alvarz/Shortty/releases/latest) · [How to install](#how-to-install) · [Features](#features) · [Customization](#customization)
+[Website](https://juan-alvarz.github.io/ShorttyLanding/) · [Download](https://github.com/juan-alvarz/Shortty/releases/latest) · [How to install](#how-to-install) · [Features](#features) · [Customization](#customization)
 
 <img src="Design/screenshots/hero.png" alt="The Shortty editor: blur, arrows, spotlight, Live Text and recent captures on a screenshot of this page" width="100%">
 

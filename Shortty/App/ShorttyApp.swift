@@ -51,8 +51,7 @@ private struct CaptureMenu: View {
         item(.reopen)
             .disabled(!EditorWindowController.shared.canReopen)
         Divider()
-        // shortcut: points at the GitHub repo until the landing page is live, then swap the URL.
-        Link("Shortty Website", destination: URL(string: "https://github.com/juan-alvarz/Shortty")!)
+        Link("Shortty Website", destination: URL(string: "https://juan-alvarz.github.io/ShorttyLanding/")!)
         Button("Settings…") {
             NSApp.activate(ignoringOtherApps: true)
             openSettings()
