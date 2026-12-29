@@ -27,7 +27,7 @@ final class EditorModel {
             if isPlaying { isPlaying = false }
             if tool != .select { selection = nil; group = [] }
             if tool != .crop { cropBox = nil }
-            if tool != .ruler { rulerPoint = nil }
+            if tool != .ruler { rulerPoint = nil; rulerPixels = nil }
         }
     }
     /// Crop tool: the box being adjusted, not applied yet (image px).
@@ -70,6 +70,8 @@ final class EditorModel {
     /// Ruler tool: the pointer (image px) while it's over the canvas, and which runs it measures.
     var rulerPoint: CGPoint?
     var rulerAxes: RulerPixels.Axes = .both
+    /// A full copy of the picture's pixels: only kept while measuring.
+    @ObservationIgnored var rulerPixels: RulerPixels?
     /// Text Card: the window controller reads the area's text and opens the card panel.
     @ObservationIgnored var onTextCard: ((CGRect) -> Void)?
     /// What Text Card and Copy Text read: the screenshot with its blur/erase drawn in, so hidden text stays hidden.
@@ -138,14 +140,16 @@ final class EditorModel {
     @ObservationIgnored private var playback: Task<Void, Never>?
 
     /// Loops through the frames. Picking a tool or pressing on the picture pauses it, so you draw on a still frame.
-    var isPlaying = false {
-        didSet {
-            playback?.cancel()
-            guard isPlaying else { return }
-            playback = Task { [weak self] in
-                while (try? await Task.sleep(for: .seconds(1) / GIF.framesPerSecond)) != nil, let self {
-                    self.showFrame((self.frame + 1) % self.frameCount)
-                }
+    var isPlaying = false { didSet { updatePlayback() } }
+    /// False while the editor is closed, minimized or fully covered: no frames are decoded, and playing goes on after.
+    @ObservationIgnored var isOnScreen = true { didSet { updatePlayback() } }
+
+    private func updatePlayback() {
+        playback?.cancel()
+        guard isPlaying, isOnScreen else { return }
+        playback = Task { [weak self] in
+            while (try? await Task.sleep(for: .seconds(1) / GIF.framesPerSecond)) != nil, let self {
+                self.showFrame((self.frame + 1) % self.frameCount)
             }
         }
     }

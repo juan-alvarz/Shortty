@@ -60,7 +60,8 @@ struct ScrollStitcher {
         guard best.score >= 3, best.score * 2 >= best.candidates else { return .lost }
 
         let newRows = (band.upperBound - best.shift)..<band.upperBound
-        pieces.append((image, newRows))
+        guard let strip = Self.copy(newRows, of: image) else { return .lost }
+        pieces.append((strip, 0..<newRows.count))
         footer = bottom
         last = frame
         return .appended(rows: newRows.count)
@@ -84,6 +85,16 @@ struct ScrollStitcher {
             }
             y += slice.rows.count
         }
+        return context.makeImage()
+    }
+
+    /// Just these rows, in memory of their own: a crop would keep the whole frame alive.
+    private static func copy(_ rows: Range<Int>, of image: CGImage) -> CGImage? {
+        guard let part = image.cropping(to: CGRect(x: 0, y: rows.lowerBound, width: image.width, height: rows.count)),
+              let context = CGContext(data: nil, width: image.width, height: rows.count, bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return nil }
+        context.draw(part, in: CGRect(x: 0, y: 0, width: image.width, height: rows.count))
         return context.makeImage()
     }
 

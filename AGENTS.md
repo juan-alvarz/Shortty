@@ -117,6 +117,9 @@ add it to the menu in `ShorttyApp`, and add a row in `ShortcutsSettingsView`.
   with `AppPresence.focus(_:)`: it steps back first, makes the panel key, then activates even when AppKit posts no "became key".
   Who has the keyboard is `AppPresence.holdsKeyboard` (the window server's answer): `isKeyWindow` and `NSApp.isActive` can stay
   true after another app took it, and `makeKey` does nothing while they are.
+- **Closing.** The red button and File → Close call the window's `close()`, never the controller's. Whatever must stop or be
+  freed with the editor goes in `windowWillClose`, not in an override of `close()`.
+- **SwiftUI views going away.** `onChange` doesn't run for state changed in `onDisappear`: call the cleanup there directly.
 - **Tracking areas inside SwiftUI.** `.inVisibleRect` follows `visibleRect`, which SwiftUI stretches past the view
   (a thumbnail's covers the whole strip). Rebuild an exact `bounds ∩ visibleRect` area in `updateTrackingAreas` (`DragSourceView`).
 - **Self-check side effects.** Never touch the real clipboard or Downloads in checks (`model.textPasteboard` exists for that).

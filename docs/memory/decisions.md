@@ -2,6 +2,11 @@
 
 Newest first. Each: what was decided, why, and what was rejected.
 
+## 2026-12-29 · Report keeps writing key presses to the system log
+- **Decision:** `BugReport` logs the editor's key codes readably, also while text is typed on a capture. Kept on purpose.
+- **Why:** a key that misbehaves couldn't be found otherwise, and nothing leaves the Mac: Shortty never sends the log anywhere.
+- **Rejected:** logging only that a key was pressed.
+
 ## 2026-12-28 · Copy Text: plain text with lists, the same for Capture Text
 - **Decision:** the editor's Copy Text tool and the Capture Text action share `TextRecognition.readable`, and `PlainText`
   writes what it finds: line breaks kept, one blank line where the picture has a gap, bullets as `- item`, numbers as they

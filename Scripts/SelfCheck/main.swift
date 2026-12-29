@@ -891,6 +891,17 @@ struct SelfCheck {
         _ = jumpy.add(frame(at: 0))
         check(jumpy.add(frame(at: 600)) == .lost && jumpy.add(frame(at: 150)) == .appended(rows: 150), "a jump with no overlap is skipped, the next good frame continues")
 
+        weak var passed: CGImage?
+        var tidy = ScrollStitcher()
+        autoreleasepool {
+            for offset in [0, 90, 180] {
+                let next = frame(at: offset)
+                if offset == 90 { passed = next }
+                _ = tidy.add(next)
+            }
+        }
+        check(passed == nil && tidy.height == header + band + 180 + footer, "a frame is let go once its new rows are kept")
+
         // MARK: Drag and drop file
         let dragFile = try! ImageExport.temporaryFile(model.rendered)
         let loaded = CGImage.load(from: dragFile)
@@ -1032,7 +1043,14 @@ struct SelfCheck {
         spin(1.5) // key status arrives asynchronously; the editor retries for about a second
         check(editorWindow.styleMask.contains(.nonactivatingPanel) && editorWindow.isKeyWindow && editorWindow.isVisible,
               "the preview opens focused even though the app isn't frontmost (key \(editorWindow.isKeyWindow), visible \(editorWindow.isVisible), app key window \(NSApp.keyWindow.map { String(describing: type(of: $0)) } ?? "none"))")
-        editor.close()
+        // Closed with the red button, which never goes through the controller's `close()`
+        editor.model.tool = .ruler
+        editor.model.rulerPoint = CGPoint(x: 50, y: 50)
+        spin(0.3)
+        let measured = editor.model.rulerPixels != nil
+        editorWindow.standardWindowButton(.closeButton)!.performClick(nil)
+        check(measured && !editorWindow.isVisible && editor.model.rulerPixels == nil, "closing the editor lets go of the Ruler's copy of the picture")
+        editor.model.tool = .select
 
         // MARK: Selection bar, stacking order, shortcut hints
         model.tool = .select
@@ -1486,6 +1504,26 @@ struct SelfCheck {
         QuickCard.dismiss()
         settings.afterCapture = .editor
         gifModel.isPlaying = false
+        // Playing takes CPU: it waits while the editor can't be seen, and stops however the editor closes
+        func advances() -> Bool {
+            let shown = editor.model.frame
+            for _ in 0..<20 where editor.model.frame == shown { spin(0.05) }
+            return editor.model.frame != shown
+        }
+        editor.show(gifFirst, file: gifCapture)
+        spin(1)
+        check(advances(), "a GIF plays in the open editor")
+        // Not by covering it: every window counts as hidden while another account has the screen
+        let seen = editorWindow.occlusionState.contains(.visible)
+        editor.model.isOnScreen = !seen
+        NotificationCenter.default.post(name: NSWindow.didChangeOcclusionStateNotification, object: editorWindow)
+        check(editor.model.isOnScreen == seen, "the editor follows whether its window can be seen")
+        editor.model.isOnScreen = false
+        check(editor.model.isPlaying && !advances(), "a GIF waits while the editor can't be seen")
+        editor.model.isOnScreen = true
+        check(advances(), "it plays on once the editor shows again")
+        editorWindow.standardWindowButton(.closeButton)!.performClick(nil)
+        check(!editorWindow.isVisible && !editor.model.isPlaying && !advances(), "the red button stops the GIF")
         try? FileManager.default.removeItem(at: gifFolder)
         // MARK: Pointer in screenshots
         check(!settings.showsCursor && ScreenCapture.Pointer.now() == nil, "screenshots leave the pointer out by default")
@@ -1605,6 +1643,28 @@ struct SelfCheck {
         cardWindow.close()
         ["textCardFontSize", "textCardWindowBar"].forEach(UserDefaults.standard.removeObject(forKey:))
         settings.textCardFontSize = 14
+
+        // MARK: Shortcut recorder
+        var recorded = Hotkey.none
+        let recorderWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 80), styleMask: .titled, backing: .buffered, defer: false)
+        let recorderHost = NSHostingView(rootView: AnyView(EmptyView()))
+        recorderWindow.contentView = recorderHost
+        func startRecording() {
+            recorderHost.rootView = AnyView(HotkeyRecorder(hotkey: Binding(get: { recorded }, set: { recorded = $0 })))
+            recorderWindow.orderFrontRegardless()
+            spin(0.3)
+            find(NSButton.self, in: recorderHost)?.performClick(nil)
+            spin(0.3)
+        }
+        startRecording()
+        NSApp.sendEvent(key("j", kVK_ANSI_J, in: recorderWindow, flags: [.command, .control]))
+        check(recorded.keyCode == UInt32(kVK_ANSI_J), "the recorder takes the next combination")
+        startRecording()
+        recorderHost.rootView = AnyView(EmptyView()) // Settings closes, or another tab is picked
+        spin(0.3)
+        NSApp.sendEvent(key("k", kVK_ANSI_K, in: recorderWindow, flags: [.command, .control]))
+        check(recorded.keyCode == UInt32(kVK_ANSI_J), "a recorder that goes away stops listening")
+        recorderWindow.orderOut(nil)
 
         // MARK: Settings + icon
         // Save folder: saving into a missing folder creates it (temp folder, never the real Downloads)

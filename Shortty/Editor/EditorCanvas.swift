@@ -867,7 +867,6 @@ private final class ImageLayerView: CanvasLayer {
 /// Annotations, the selection box with handles, and a size label while drawing or resizing shapes.
 private final class AnnotationLayerView: CanvasLayer {
     var showsSize = false
-    private var rulerPixels: RulerPixels?
 
     override func draw(_ dirtyRect: NSRect) {
         guard let context = NSGraphicsContext.current?.cgContext, bounds.width > 0 else { return }
@@ -892,7 +891,6 @@ private final class AnnotationLayerView: CanvasLayer {
             outline.stroke()
         }
 
-        if model.tool != .ruler { rulerPixels = nil } // a full copy of the picture's pixels: only kept while measuring
         if model.tool == .ruler, let point = model.rulerPoint {
             drawRuler(at: point, screenPoint: screenPoint)
         }
@@ -968,10 +966,10 @@ private final class AnnotationLayerView: CanvasLayer {
     /// Ruler tool: lines along the runs of same-colored pixels through the pointer, and their lengths beside it.
     private func drawRuler(at point: CGPoint, screenPoint: CGFloat) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
-        if rulerPixels?.image !== model.image { rulerPixels = RulerPixels(model.image) }
+        if model.rulerPixels?.image !== model.image { model.rulerPixels = RulerPixels(model.image) }
         let axes = model.rulerAxes
-        let across = axes == .vertical ? nil : rulerPixels?.run(at: point, horizontal: true)
-        let down = axes == .horizontal ? nil : rulerPixels?.run(at: point, horizontal: false)
+        let across = axes == .vertical ? nil : model.rulerPixels?.run(at: point, horizontal: true)
+        let down = axes == .horizontal ? nil : model.rulerPixels?.run(at: point, horizontal: false)
         guard across != nil || down != nil else { return }
 
         let center = CGPoint(x: point.x.rounded(.down) + 0.5, y: point.y.rounded(.down) + 0.5)

@@ -40,6 +40,7 @@ final class EditorWindowController: NSWindowController {
         window.appearance = NSAppearance(named: .darkAqua)
         window.isMovableByWindowBackground = false // otherwise AppKit drags the window instead of drawing
         window.isReleasedWhenClosed = false
+        window.delegate = self
         window.contentView = NSHostingView(rootView: EditorView(model: model))
 
         model.onFinish = { [weak self] notice in // the window goes away, so the notice floats where it was
@@ -165,13 +166,6 @@ final class EditorWindowController: NSWindowController {
     /// When Esc was last pressed: a second press within the double-click time closes the editor.
     private var lastEscape: Date?
 
-    /// The capture's edits are on disk before the window goes away (they also save on their own as you work).
-    override func close() {
-        model.isPlaying = false
-        model.saveEdits()
-        super.close()
-    }
-
     /// Editor shortcuts. Returns false to let the event through (e.g. to the text being typed). Internal for the self-check.
     func handle(_ event: NSEvent) -> Bool {
         // Ruler: 1 and 2 pick one direction only while held.
@@ -247,4 +241,18 @@ final class EditorWindowController: NSWindowController {
                                 space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
         return context.makeImage()!
     }()
+}
+
+extension EditorWindowController: NSWindowDelegate {
+    /// Not an override of `close()`: the red button and File → Close go straight to the window.
+    /// The capture's edits are on disk before the window goes away (they also save on their own as you work).
+    func windowWillClose(_ notification: Notification) {
+        model.isPlaying = false
+        model.rulerPixels = nil
+        model.saveEdits()
+    }
+
+    func windowDidChangeOcclusionState(_ notification: Notification) {
+        model.isOnScreen = window?.occlusionState.contains(.visible) == true
+    }
 }
