@@ -18,7 +18,11 @@ struct HotkeyRecorder: View {
         }
         .help("Click, then press a key combination. ⌫ clears, Esc cancels.")
         .onChange(of: recording) { _, isRecording in isRecording ? startRecording() : stopRecording() }
-        .onDisappear { recording = false }
+        .onDisappear { // Settings closed or another tab: `onChange` no longer runs for a view that's gone
+            guard recording else { return }
+            recording = false
+            stopRecording()
+        }
     }
 
     private func startRecording() {

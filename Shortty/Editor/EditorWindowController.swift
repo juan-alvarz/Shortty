@@ -40,6 +40,7 @@ final class EditorWindowController: NSWindowController {
         window.appearance = NSAppearance(named: .darkAqua)
         window.isMovableByWindowBackground = false // otherwise AppKit drags the window instead of drawing
         window.isReleasedWhenClosed = false
+        window.delegate = self
         window.contentView = NSHostingView(rootView: EditorView(model: model))
 
         model.onFinish = { [weak self] notice in // the window goes away, so the notice floats where it was
@@ -96,7 +97,7 @@ final class EditorWindowController: NSWindowController {
     /// capture (kept in the history; the screenshot keeps its edits there too).
     func makeTextCard(from area: CGRect) {
         guard let window else { return }
-        let image = model.textCardSource
+        let image = model.textSource
         model.toast = "Reading text…"
         Task {
             let found = await Task.detached(priority: .userInitiated) { TextRecognition.styledText(in: image, rect: area) }.value
@@ -154,7 +155,7 @@ final class EditorWindowController: NSWindowController {
 
     private static let toolKeys: [String: EditorModel.Tool] = [
         "v": .select, "p": .pencil, "a": .arrow, "t": .text, "r": .rectangle, "o": .ellipse,
-        "m": .magnifier, "b": .blur, "s": .spotlight, "x": .recognizeText, "n": .step, "k": .textCard, "c": .crop, "u": .ruler,
+        "m": .magnifier, "b": .blur, "s": .spotlight, "x": .recognizeText, "n": .step, "k": .textCard, "y": .copyText, "c": .crop, "u": .ruler,
     ]
 
     /// Holding ⌘ alone shows each tool's key on its button. Internal for the self-check.
@@ -164,13 +165,6 @@ final class EditorWindowController: NSWindowController {
 
     /// When Esc was last pressed: a second press within the double-click time closes the editor.
     private var lastEscape: Date?
-
-    /// The capture's edits are on disk before the window goes away (they also save on their own as you work).
-    override func close() {
-        model.isPlaying = false
-        model.saveEdits()
-        super.close()
-    }
 
     /// Editor shortcuts. Returns false to let the event through (e.g. to the text being typed). Internal for the self-check.
     func handle(_ event: NSEvent) -> Bool {
@@ -247,4 +241,18 @@ final class EditorWindowController: NSWindowController {
                                 space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
         return context.makeImage()!
     }()
+}
+
+extension EditorWindowController: NSWindowDelegate {
+    /// Not an override of `close()`: the red button and File → Close go straight to the window.
+    /// The capture's edits are on disk before the window goes away (they also save on their own as you work).
+    func windowWillClose(_ notification: Notification) {
+        model.isPlaying = false
+        model.rulerPixels = nil
+        model.saveEdits()
+    }
+
+    func windowDidChangeOcclusionState(_ notification: Notification) {
+        model.isOnScreen = window?.occlusionState.contains(.visible) == true
+    }
 }

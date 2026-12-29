@@ -4,7 +4,7 @@ import SwiftUI
 /// Hand-drawn line icons (20×20 design grid, 1.5pt stroke) so the editor doesn't depend on SF Symbols.
 enum IconKind {
     case copy, save, drag, pin, insertImage, backdrop, step, crop, cursor, pencil, arrow, text, rectangle, ellipse, magnifier, blur, spotlight,
-         recognizeText, textCard, ruler, eyedropper, duplicate, bringToFront, sendToBack, trash, close, chevronUp, play, pause
+         recognizeText, textCard, copyText, ruler, eyedropper, duplicate, bringToFront, sendToBack, trash, close, chevronUp, play, pause
 }
 
 struct Icon: View {
@@ -125,6 +125,17 @@ struct Icon: View {
                 lines.addLines([CGPoint(x: 5.5, y: 10.5), CGPoint(x: 11.5, y: 10.5)])
                 lines.addLines([CGPoint(x: 7.5, y: 13.5), CGPoint(x: 14.5, y: 13.5)])
                 context.stroke(lines, with: .foreground, style: style)
+            case .copyText:
+                // A clipboard with a list.
+                let clip = CGRect(x: 7, y: 2.5, width: 6, height: 3)
+                var board = context
+                board.clip(to: Path(clip.insetBy(dx: -0.7, dy: -0.7)), options: .inverse)
+                board.stroke(Path(roundedRect: CGRect(x: 3.5, y: 4, width: 13, height: 13.5), cornerRadius: 2.5), with: .foreground, style: style)
+                context.stroke(Path(roundedRect: clip, cornerRadius: 1), with: .foreground, style: style)
+                for y in [9.25, 13.25] {
+                    context.fill(Path(ellipseIn: CGRect(x: 6, y: y - 0.9, width: 1.8, height: 1.8)), with: .foreground)
+                    context.stroke(Path { $0.addLines([CGPoint(x: 10, y: y), CGPoint(x: 13.5, y: y)]) }, with: .foreground, style: style)
+                }
             case .ruler:
                 // A ruler on a slant, with ticks.
                 var path = Path()

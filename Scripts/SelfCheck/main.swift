@@ -77,7 +77,7 @@ struct SelfCheck {
         check(ScreenCapture.rectArgument(CGRect(x: 100, y: 200, width: 300, height: 400), primaryHeight: 1000) == "100,400,300,400", "rect argument flips y")
 
         let model = EditorModel(image: image)
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 920, height: 680),
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 990, height: 680),
                               styleMask: [.titled, .closable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
         window.appearance = NSAppearance(named: .darkAqua)
         window.titlebarAppearsTransparent = true
@@ -763,12 +763,40 @@ struct SelfCheck {
         check(model.showsOptions && !model.showsWidthSlider, "text card: a hint, no slider")
         drag(CGPoint(x: 100, y: 120), CGPoint(x: 700, y: 420))
         check(textCardArea.map { near($0.minX, 100) && near($0.minY, 120) && near($0.width, 600) && near($0.height, 300) } == true
-              && model.annotations.count == countBeforeCard && model.textCardBox == nil,
+              && model.annotations.count == countBeforeCard && model.textAreaBox == nil,
               "dragging with Text Card hands over the area and draws nothing")
         textCardArea = nil
         drag(CGPoint(x: 300, y: 300), CGPoint(x: 302, y: 301))
         check(textCardArea == nil, "a click with Text Card does nothing")
         model.onTextCard = nil
+
+        // MARK: Copy Text
+        model.tool = .copyText
+        check(model.showsOptions && !model.showsWidthSlider, "copy text: a hint, no slider")
+        spin(0.3)
+        snapshot(window.contentView!, "editor-copy-text.png")
+        let annotated = model.annotations // their blur covers the text, and hidden text stays hidden
+        model.annotations = []
+        spin(0.3)
+        func waitForToast() { for _ in 0..<150 where model.toast == "Reading text…" { spin(0.1) } }
+        drag(CGPoint(x: 100, y: 560), CGPoint(x: 620, y: 620))
+        check(model.toast == "Reading text…", "dragging with Copy Text says it's reading")
+        waitForToast()
+        check(board.string(forType: .string)?.contains("Shortty") == true && model.toast == "Copied 1 line of text"
+              && model.annotations.isEmpty && model.textAreaBox == nil,
+              "the area's text goes to the clipboard, the editor says so and nothing is drawn (\(board.string(forType: .string) ?? "nil"))")
+        spin(0.3)
+        snapshot(window.contentView!, "editor-copied-text.png")
+        board.clearContents()
+        board.setString("before", forType: .string)
+        drag(CGPoint(x: 2, y: 2), CGPoint(x: 70, y: 70))
+        waitForToast()
+        check(model.toast == "No text found" && board.string(forType: .string) == "before", "an area without text says so and leaves the clipboard alone")
+        model.toast = nil
+        drag(CGPoint(x: 300, y: 590), CGPoint(x: 302, y: 591))
+        check(model.toast == nil, "a click with Copy Text does nothing")
+        model.annotations = annotated
+        spin(0.3)
 
         // MARK: Crop
         model.select(nil)
@@ -863,6 +891,17 @@ struct SelfCheck {
         _ = jumpy.add(frame(at: 0))
         check(jumpy.add(frame(at: 600)) == .lost && jumpy.add(frame(at: 150)) == .appended(rows: 150), "a jump with no overlap is skipped, the next good frame continues")
 
+        weak var passed: CGImage?
+        var tidy = ScrollStitcher()
+        autoreleasepool {
+            for offset in [0, 90, 180] {
+                let next = frame(at: offset)
+                if offset == 90 { passed = next }
+                _ = tidy.add(next)
+            }
+        }
+        check(passed == nil && tidy.height == header + band + 180 + footer, "a frame is let go once its new rows are kept")
+
         // MARK: Drag and drop file
         let dragFile = try! ImageExport.temporaryFile(model.rendered)
         let loaded = CGImage.load(from: dragFile)
@@ -870,8 +909,8 @@ struct SelfCheck {
         let secondFile = try! ImageExport.temporaryFile(model.rendered)
         check(!FileManager.default.fileExists(atPath: dragFile.path) || dragFile == secondFile, "older drag files are cleaned up")
 
-        // Toolbar at the minimum width (920)
-        window.setContentSize(NSSize(width: 920, height: 620))
+        // Toolbar at the minimum width (990)
+        window.setContentSize(NSSize(width: 990, height: 620))
         spin(0.4)
         snapshot(window.contentView!, "toolbar-min.png")
         window.setContentSize(NSSize(width: 920, height: 680))
@@ -906,6 +945,39 @@ struct SelfCheck {
         check(TextCapture.copy(.text("one\ntwo"), to: board) == "Copied 2 lines of text" && board.string(forType: .string) == "one\ntwo",
               "text goes to the clipboard, the notice counts lines")
         check(TextCapture.copy(nil, to: board) == "No text found", "nothing found says so")
+
+        // MARK: Plain text with lists (Capture Text, Copy Text)
+        /// Lines 20 px high, 10 px a letter, at (x, y).
+        func plain(_ lines: [(x: CGFloat, y: CGFloat, string: String)]) -> String {
+            PlainText.format(lines.map { .init(string: $0.string, box: CGRect(x: $0.x, y: $0.y, width: CGFloat($0.string.count) * 10, height: 20)) })
+        }
+        check(plain([(0, 0, "• Item 1 in the image"), (0, 30, "• Item 2 in the image"), (0, 90, "A title"), (0, 120, "A content")])
+              == "- Item 1 in the image\n- Item 2 in the image\n\nA title\nA content", "bullets become \"- \", a gap becomes a blank line")
+        check(plain(["• a1", "·b1", "* c1", "- d1", "– e1", "o f1", "▪ g1"].enumerated().map { (0, CGFloat($0.offset) * 30, $0.element) })
+              == "- a1\n- b1\n- c1\n- d1\n- e1\n- f1\n- g1", "every kind of bullet")
+        check(plain(["-5 degrees", "*.png", "o gato", "#1", "-"].enumerated().map { (0, CGFloat($0.offset) * 30, $0.element) })
+              == "-5 degrees\n*.png\no gato\n#1\n-", "signs and words that only look like bullets stay")
+        check(plain([(0, 0, "1. First"), (0, 30, "2) Second"), (0, 60, "10. Tenth")]) == "1. First\n2) Second\n10. Tenth", "numbered lists keep their numbers")
+        check(plain([(0, 0, "• A long item that goes on"), (20, 30, "to the next line"), (0, 60, "• Short"), (20, 90, "a longer description"),
+                     (0, 120, "Plain")]) == "- A long item that goes on to the next line\n- Short\na longer description\nPlain",
+              "a wrapped item goes back on one line, a line under an item that had room left doesn't")
+        check(plain([(0, 0, "A paragraph that wraps"), (0, 30, "keeps its lines")]) == "A paragraph that wraps\nkeeps its lines", "paragraphs keep their line breaks")
+        check(PlainText.format([.init(string: "Milk", box: CGRect(x: 60, y: 0, width: 40, height: 20)), .init(string: "•", box: CGRect(x: 0, y: 7, width: 6, height: 6)),
+                                .init(string: "Eggs", box: CGRect(x: 60, y: 30, width: 40, height: 20)), .init(string: "•", box: CGRect(x: 0, y: 39, width: 6, height: 6))])
+              == "- Milk\n- Eggs", "a bullet read apart from its text joins it")
+        check(plain([(0, 0, "One"), (0, 60, "Two"), (0, 120, "Three")]) == "One\n\nTwo\n\nThree" && plain([(0, 0, "One"), (0, 45, "Two"), (0, 90, "Three")]) == "One\nTwo\nThree",
+              "loose line spacing isn't a gap, spaced paragraphs are")
+        // Bullets far from their text, which Vision mostly leaves out, small and light on dark.
+        let listShot = bitmap(500, 200, CGColor(gray: 0.1, alpha: 1))
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: listShot, flipped: false)
+        for (x, y, string) in [(20, 160, "•"), (62, 160, "Milk"), (20, 136, "•"), (62, 136, "Oranges and lemons"), (20, 112, "•"), (62, 112, "Open the door"),
+                               (20, 60, "A title"), (20, 36, "A content")] {
+            (string as NSString).draw(at: CGPoint(x: x, y: y), withAttributes: [.font: NSFont.systemFont(ofSize: 16), .foregroundColor: NSColor.white])
+        }
+        NSGraphicsContext.restoreGraphicsState()
+        let listText = TextRecognition.readable(in: listShot.makeImage()!)
+        check(listText == .text("- Milk\n- Oranges and lemons\n- Open the door\n\nA title\nA content"), "a list in a picture, wide gaps after the bullets (\(listText.map { "\($0)" } ?? "nil"))")
         let notice = FloatingToast.show("Copied 2 lines of text", near: CGRect(x: 300, y: 300, width: 200, height: 100), for: 0.5)
         spin(0.2)
         check(notice.isVisible && notice.ignoresMouseEvents, "the floating notice appears and lets clicks through")
@@ -945,6 +1017,8 @@ struct SelfCheck {
         check(editor.handle(vKey) && editor.model.tool == .select, "after typing, V switches to Select")
         check(editor.handle(key("m", kVK_ANSI_M, in: editorWindow)) && editor.model.tool == .magnifier, "M picks the magnifier")
         check(editor.handle(key("u", kVK_ANSI_U, in: editorWindow)) && editor.model.tool == .ruler, "U picks the ruler")
+        check(editor.handle(key("y", kVK_ANSI_Y, in: editorWindow)) && editor.model.tool == .copyText, "Y picks Copy Text")
+        _ = editor.handle(key("u", kVK_ANSI_U, in: editorWindow))
         check(editor.handle(key("1", kVK_ANSI_1, in: editorWindow)) && editor.model.rulerAxes == .horizontal, "holding 1 measures across only")
         _ = editor.handle(key("1", kVK_ANSI_1, in: editorWindow, type: .keyUp))
         check(editor.model.rulerAxes == .both, "releasing 1 measures both ways again")
@@ -969,7 +1043,14 @@ struct SelfCheck {
         spin(1.5) // key status arrives asynchronously; the editor retries for about a second
         check(editorWindow.styleMask.contains(.nonactivatingPanel) && editorWindow.isKeyWindow && editorWindow.isVisible,
               "the preview opens focused even though the app isn't frontmost (key \(editorWindow.isKeyWindow), visible \(editorWindow.isVisible), app key window \(NSApp.keyWindow.map { String(describing: type(of: $0)) } ?? "none"))")
-        editor.close()
+        // Closed with the red button, which never goes through the controller's `close()`
+        editor.model.tool = .ruler
+        editor.model.rulerPoint = CGPoint(x: 50, y: 50)
+        spin(0.3)
+        let measured = editor.model.rulerPixels != nil
+        editorWindow.standardWindowButton(.closeButton)!.performClick(nil)
+        check(measured && !editorWindow.isVisible && editor.model.rulerPixels == nil, "closing the editor lets go of the Ruler's copy of the picture")
+        editor.model.tool = .select
 
         // MARK: Selection bar, stacking order, shortcut hints
         model.tool = .select
@@ -1423,6 +1504,26 @@ struct SelfCheck {
         QuickCard.dismiss()
         settings.afterCapture = .editor
         gifModel.isPlaying = false
+        // Playing takes CPU: it waits while the editor can't be seen, and stops however the editor closes
+        func advances() -> Bool {
+            let shown = editor.model.frame
+            for _ in 0..<20 where editor.model.frame == shown { spin(0.05) }
+            return editor.model.frame != shown
+        }
+        editor.show(gifFirst, file: gifCapture)
+        spin(1)
+        check(advances(), "a GIF plays in the open editor")
+        // Not by covering it: every window counts as hidden while another account has the screen
+        let seen = editorWindow.occlusionState.contains(.visible)
+        editor.model.isOnScreen = !seen
+        NotificationCenter.default.post(name: NSWindow.didChangeOcclusionStateNotification, object: editorWindow)
+        check(editor.model.isOnScreen == seen, "the editor follows whether its window can be seen")
+        editor.model.isOnScreen = false
+        check(editor.model.isPlaying && !advances(), "a GIF waits while the editor can't be seen")
+        editor.model.isOnScreen = true
+        check(advances(), "it plays on once the editor shows again")
+        editorWindow.standardWindowButton(.closeButton)!.performClick(nil)
+        check(!editorWindow.isVisible && !editor.model.isPlaying && !advances(), "the red button stops the GIF")
         try? FileManager.default.removeItem(at: gifFolder)
         // MARK: Pointer in screenshots
         check(!settings.showsCursor && ScreenCapture.Pointer.now() == nil, "screenshots leave the pointer out by default")
@@ -1479,8 +1580,8 @@ struct SelfCheck {
               "no text, no card")
         let erasedModel = EditorModel(image: codeShot)
         erasedModel.annotations = [Annotation(shape: .redact(rect: CGRect(x: 0, y: 0, width: 900, height: 330), style: .erase, textBoxes: []), color: Theme.accent, width: 12)]
-        check(TextRecognition.styledText(in: erasedModel.textCardSource, rect: CGRect(x: 0, y: 0, width: 900, height: 330)) == nil,
-              "Text Card doesn't bring back erased text")
+        check(TextRecognition.styledText(in: erasedModel.textSource, rect: CGRect(x: 0, y: 0, width: 900, height: 330)) == nil,
+              "Text Card and Copy Text don't bring back erased text")
 
         let sample = StyledText(text: {
             let text = NSMutableAttributedString(string: "func", attributes: [.foregroundColor: keyword])
@@ -1542,6 +1643,28 @@ struct SelfCheck {
         cardWindow.close()
         ["textCardFontSize", "textCardWindowBar"].forEach(UserDefaults.standard.removeObject(forKey:))
         settings.textCardFontSize = 14
+
+        // MARK: Shortcut recorder
+        var recorded = Hotkey.none
+        let recorderWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 80), styleMask: .titled, backing: .buffered, defer: false)
+        let recorderHost = NSHostingView(rootView: AnyView(EmptyView()))
+        recorderWindow.contentView = recorderHost
+        func startRecording() {
+            recorderHost.rootView = AnyView(HotkeyRecorder(hotkey: Binding(get: { recorded }, set: { recorded = $0 })))
+            recorderWindow.orderFrontRegardless()
+            spin(0.3)
+            find(NSButton.self, in: recorderHost)?.performClick(nil)
+            spin(0.3)
+        }
+        startRecording()
+        NSApp.sendEvent(key("j", kVK_ANSI_J, in: recorderWindow, flags: [.command, .control]))
+        check(recorded.keyCode == UInt32(kVK_ANSI_J), "the recorder takes the next combination")
+        startRecording()
+        recorderHost.rootView = AnyView(EmptyView()) // Settings closes, or another tab is picked
+        spin(0.3)
+        NSApp.sendEvent(key("k", kVK_ANSI_K, in: recorderWindow, flags: [.command, .control]))
+        check(recorded.keyCode == UInt32(kVK_ANSI_J), "a recorder that goes away stops listening")
+        recorderWindow.orderOut(nil)
 
         // MARK: Settings + icon
         // Save folder: saving into a missing folder creates it (temp folder, never the real Downloads)

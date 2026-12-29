@@ -4,7 +4,7 @@ import SwiftUI
 
 @Observable
 final class EditorModel {
-    enum Tool { case select, pencil, arrow, text, rectangle, ellipse, step, magnifier, blur, spotlight, recognizeText, textCard, crop, ruler }
+    enum Tool { case select, pencil, arrow, text, rectangle, ellipse, step, magnifier, blur, spotlight, recognizeText, textCard, copyText, crop, ruler }
 
     private(set) var image: CGImage
     /// False until the first capture/image is loaded (the window starts with a 1px placeholder).
@@ -27,7 +27,7 @@ final class EditorModel {
             if isPlaying { isPlaying = false }
             if tool != .select { selection = nil; group = [] }
             if tool != .crop { cropBox = nil }
-            if tool != .ruler { rulerPoint = nil }
+            if tool != .ruler { rulerPoint = nil; rulerPixels = nil }
         }
     }
     /// Crop tool: the box being adjusted, not applied yet (image px).
@@ -63,17 +63,19 @@ final class EditorModel {
     @ObservationIgnored var onInsertCapture: (() -> Void)?
     /// Pin to screen: the window controller floats the finished picture and closes the editor.
     @ObservationIgnored var onPin: ((CGImage) -> Void)?
-    /// Text Card: the area being dragged over (image px), shown until the mouse goes up.
-    var textCardBox: CGRect?
+    /// Text Card and Copy Text: the area being dragged over (image px), shown until the mouse goes up.
+    var textAreaBox: CGRect?
     /// Select tool: the area being dragged over to pick several annotations, shown until the mouse goes up.
     var marqueeBox: CGRect?
     /// Ruler tool: the pointer (image px) while it's over the canvas, and which runs it measures.
     var rulerPoint: CGPoint?
     var rulerAxes: RulerPixels.Axes = .both
+    /// A full copy of the picture's pixels: only kept while measuring.
+    @ObservationIgnored var rulerPixels: RulerPixels?
     /// Text Card: the window controller reads the area's text and opens the card panel.
     @ObservationIgnored var onTextCard: ((CGRect) -> Void)?
-    /// What Text Card reads: the screenshot with its blur/erase drawn in, so hidden text stays hidden.
-    var textCardSource: CGImage { image.rendering(annotations.filter { $0.tool == .blur }, crop: image.bounds) }
+    /// What Text Card and Copy Text read: the screenshot with its blur/erase drawn in, so hidden text stays hidden.
+    var textSource: CGImage { image.rendering(annotations.filter { $0.tool == .blur }, crop: image.bounds) }
 
     func pin() {
         endEditing()
@@ -138,14 +140,16 @@ final class EditorModel {
     @ObservationIgnored private var playback: Task<Void, Never>?
 
     /// Loops through the frames. Picking a tool or pressing on the picture pauses it, so you draw on a still frame.
-    var isPlaying = false {
-        didSet {
-            playback?.cancel()
-            guard isPlaying else { return }
-            playback = Task { [weak self] in
-                while (try? await Task.sleep(for: .seconds(1) / GIF.framesPerSecond)) != nil, let self {
-                    self.showFrame((self.frame + 1) % self.frameCount)
-                }
+    var isPlaying = false { didSet { updatePlayback() } }
+    /// False while the editor is closed, minimized or fully covered: no frames are decoded, and playing goes on after.
+    @ObservationIgnored var isOnScreen = true { didSet { updatePlayback() } }
+
+    private func updatePlayback() {
+        playback?.cancel()
+        guard isPlaying, isOnScreen else { return }
+        playback = Task { [weak self] in
+            while (try? await Task.sleep(for: .seconds(1) / GIF.framesPerSecond)) != nil, let self {
+                self.showFrame((self.frame + 1) % self.frameCount)
             }
         }
     }
@@ -209,8 +213,8 @@ final class EditorModel {
     }
     var showsArrowStyles: Bool { optionsTool == .arrow }
     var showsTextStyles: Bool { optionsTool == .text }
-    /// Crop, Recognize Text, Text Card and Ruler have buttons or a hint instead; erase has nothing to adjust.
-    var showsWidthSlider: Bool { optionsTool != .crop && optionsTool != .recognizeText && optionsTool != .textCard && optionsTool != .ruler && (optionsTool != .blur || redactStyle.usesStrength) }
+    /// Crop, the text tools and Ruler have buttons or a hint instead; erase has nothing to adjust.
+    var showsWidthSlider: Bool { ![.crop, .recognizeText, .textCard, .copyText, .ruler].contains(optionsTool) && (optionsTool != .blur || redactStyle.usesStrength) }
     var currentWidthRange: ClosedRange<CGFloat> {
         switch optionsTool {
         case .text: 12...120
@@ -266,6 +270,18 @@ final class EditorModel {
         guard let i = annotations.firstIndex(where: { $0.id == id }), case .redact(let rect, let style, _) = annotations[i].shape else { return }
         let boxes = style.textOnly ? TextRecognition.lineBoxes(in: image, rect: rect) : []
         annotations[i].shape = .redact(rect: rect, style: style, textBoxes: boxes)
+    }
+
+    // MARK: Copy Text
+
+    /// Reads the area's text and puts it on the clipboard, like Capture Text. An area without text leaves the clipboard alone.
+    func readText(in area: CGRect) {
+        guard let picture = textSource.cropping(to: area.integral) else { return }
+        toast = "Reading text…"
+        Task {
+            let found = await Task.detached(priority: .userInitiated) { TextRecognition.readable(in: picture) }.value
+            toast = TextCapture.copy(found, to: textPasteboard)
+        }
     }
 
     // MARK: Recognize Text (Live Text)

@@ -2,6 +2,15 @@
 
 Newest first. An issue is fixed only once it has been checked in the installed app.
 
+## 2026-12-29 · Work and memory left behind over long uptimes — fixed, not yet checked by hand in the installed app
+- **GIF kept playing after the red button:** 14–18% of a core with no window. Playback stopped only in the controller's
+  `close()`, which the red button skips. It now stops in `windowWillClose`, and waits while the window is minimized or covered.
+- **Settings closed while recording a shortcut:** every global shortcut stayed off and Shortty's windows lost the keyboard.
+  Reproduced and checked with the real `ShortcutsSettingsView` in a real `Settings` scene.
+- **Scrolling capture kept every full frame:** about 10 MB each at 1600×1600. Only the new rows are kept now
+  (60 frames: 596 MB before, 28 MB after, same pixels).
+- **Ruler's pixel copy outlived the editor:** 56 MB for a 5K picture, when closed with Ruler picked.
+
 ## 2026-11-13 · Stop Recording crashed — fixed, checked with the real flow outside the app
 - **Symptom:** ending a GIF recording early ("Stop Recording", or the shortcut again) killed Shortty:
   `-[NSConcreteTask terminationStatus]: task still running`.
@@ -74,9 +83,13 @@ Newest first. An issue is fixed only once it has been checked in the installed a
 - **Status:** open until checked after a re-login on both accounts.
 
 ## 2026-11-03 · Two accounts, one app — open
-- **Symptom:** each macOS account needs its own Screen Recording grant, and its own login item.
-- **Cause:** TCC and SMAppService are per user. Each account's copy also keeps its own Launch Services registration.
-- **Workaround:** one `/Applications/Shortty.app`. Each account allows it once, launched from Finder. Delete any `~/Applications/Shortty.app` from its own account.
+- **Symptom:** a copy built in the other account has no Screen Recording, though its toggle is on. Turning it off and on
+  changes nothing (2026-12-29). Each account also needs its own login item.
+- **Cause:** the root `tccd` keeps the Screen Recording record, by bundle id and signing certificate, and both accounts go
+  through it. Each account's "Shortty Dev" is a different certificate, so copies signed in both can't be allowed at once.
+- **Workaround:** one `/Applications/Shortty.app`, installed from `juan`, the account that owns it. To switch certificates: quit
+  Shortty, remove it from the list with "–" (not the toggle), add the right copy with "+". `tccutil reset` fails in a terminal
+  inside another app. After "Quit & Reopen", check `launched from` in the log: macOS may open the other copy.
 
 ## 2026-10-22 · Screen Recording grant doesn't come back — recurring
 - **Cause:** the grant is keyed to the bundle id and the signing requirement. `didRequestScreenCapture = 1` in defaults stops the app from asking again. Launched from an agent's shell, the prompt is attributed to that shell ("claude"), so Shortty gets no entry.
@@ -110,4 +123,6 @@ Newest first. An issue is fixed only once it has been checked in the installed a
 - **WebP export:** ImageIO can't write WebP on macOS, so it would need a third-party encoder (not allowed).
 - **Scrolling capture:** scrolling more than one frame height between two frames loses the overlap. That frame is skipped, and the content between frames can be missing.
 - **Crosshair over other apps:** a background app needs the `SetsCursorInBackground` connection property to show its cursor.
+- **Two accounts logged in:** while the other account has the screen, macOS reports every window here as not visible
+  (`occlusionState`), so checks can't cover a window and expect a change.
 - **Checked by hand only:** permissions, focus handoff and multi-display capture can't be exercised by the self-check.

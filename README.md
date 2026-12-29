@@ -23,6 +23,7 @@ Capture, mark up and share in seconds, in the spirit of [Shottr](https://shottr.
 - **Every kind of capture.** Region, window, screen, scrolling pages, delayed shots, short GIF recordings, or just the text and QR codes in an area, straight to the clipboard.
 - **An editor where nothing gets flattened.** Arrows, text callouts, shapes, numbered steps, magnifier, blur and spotlight. Select anything later to move, resize or recolor it.
 - **Text Card.** Drag over code, a terminal or a chat, and it's redrawn as a clean window-like card with every word in its original color, so syntax highlighting survives. Tune the background, size and title bar, fix a word, then share it.
+- **Copy Text.** Drag over part of a screenshot and its text is on the clipboard, with paragraphs apart and bulleted lists as `- item`.
 - **Pick up where you left off.** The last 20 captures keep their edits, even after a relaunch.
 - **Private.** No account, no tracking. Text is recognized on-device with Apple's Vision and Live Text; nothing leaves your Mac.
 - **Native and light.** Swift, SwiftUI and AppKit, no third-party dependencies. Lives in the menu bar.
@@ -85,7 +86,7 @@ Every action is in the menu bar menu, and each can have a global shortcut ([Shor
 | Capture Window | Click a window to capture it (without its shadow). |
 | Capture Active Window | The front window of the app you're in, instantly. |
 | Scrolling Capture | Drag over an area, then scroll the page: frames are stitched into one tall image (sticky headers and footers kept once). Done (Return) or Cancel (Esc) in the small panel. |
-| Capture Text | Drag over an area: a QR code's contents, or else its text, go straight to the clipboard. A small notice says what was copied. |
+| Capture Text | Drag over an area: a QR code's contents, or else its text, go straight to the clipboard, with lists and paragraphs kept as in [Copy Text](#edit). A small notice says what was copied. |
 | Lazy Region | Drag the area first, then a countdown runs and that exact area is captured. |
 | Lazy Screen | Countdown, then the display under the pointer. |
 | GIF Region | Drag the area first, then a countdown runs and that exact area is recorded as a GIF. |
@@ -123,6 +124,7 @@ editor and say where the picture went.
 | Spotlight | Dims everything except the area and outlines it. Arrows and text on top stay bright. |
 | Recognize Text | macOS Live Text over the screenshot: select exactly the words you want and copy them. |
 | Text Card | Drag over text (code, a terminal, a chat) and it's redrawn as a clean window-like card, each word in the color it had, so syntax highlighting survives. Before it opens as a new capture, tune the background, text color, size and title bar, fix a word, or select some text and recolor it. |
+| Copy Text | Drag over an area and its text goes straight to the clipboard (or a QR code's contents, if there is one). Plain text: lines and paragraph gaps are kept, bulleted lines become `- item`, numbered ones keep their numbers, and a list item that wraps comes back as one line. Blurred or erased text isn't read. |
 | Crop | Nothing is thrown away: Reset or undo brings the whole picture back. |
 | Ruler | Point at something to measure it: lines run sideways and up and down to the nearest edges, with their length in pixels. Hold `1` for sideways only, `2` for up and down only. |
 
@@ -138,8 +140,8 @@ Also in the editor:
   (key codes, never text), and shows the saved text file. It stays on your Mac.
 - **GIF recordings**: a bar under the picture plays or pauses the recording (Space), and its slider stops on any frame.
   Draw on it with any tool. What you draw, the crop and the backdrop are on every frame of the GIF that Copy, Save and
-  drags hand over; nothing can appear partway through or follow something that moves. Pin to screen, Text Card and
-  Recognize Text work on the frame shown. In the recent captures a recording has a GIF badge.
+  drags hand over; nothing can appear partway through or follow something that moves. Pin to screen, Text Card,
+  Copy Text and Recognize Text work on the frame shown. In the recent captures a recording has a GIF badge.
 - **Drag and drop**: drag the handle next to Save into any app or a website's upload box. Nothing piles up in Downloads.
 - **Pin to screen**: float the finished picture above every window. Scroll or pinch to resize, Esc to close.
 - **Insert pictures**: paste, pick files, capture a new area, or drop image files onto the canvas.
@@ -191,7 +193,7 @@ lists every action with what it does. The lazy shot delay (1–30 s, default 3) 
 | Key | Tool / action |
 |---|---|
 | `V` `P` `A` `T` `R` `O` | Select, Pencil, Arrow, Text, Rectangle, Ellipse |
-| `N` `M` `B` `S` `X` `K` `C` `U` | Numbered steps, Magnifier, Blur, Spotlight, Recognize Text, Text Card, Crop, Ruler |
+| `N` `M` `B` `S` `X` `K` `Y` `C` `U` | Numbered steps, Magnifier, Blur, Spotlight, Recognize Text, Text Card, Copy Text, Crop, Ruler |
 | Return | Apply the crop box |
 | Space | Play or pause a GIF recording |
 | Shift while drawing | Pencil: straight line (add Control to snap to 45°) · Arrow: snaps to 45° · Rectangle/Ellipse: square/circle |

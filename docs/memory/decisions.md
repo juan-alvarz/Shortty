@@ -2,6 +2,22 @@
 
 Newest first. Each: what was decided, why, and what was rejected.
 
+## 2026-12-29 · Report keeps writing key presses to the system log
+- **Decision:** `BugReport` logs the editor's key codes readably, also while text is typed on a capture. Kept on purpose.
+- **Why:** a key that misbehaves couldn't be found otherwise, and nothing leaves the Mac: Shortty never sends the log anywhere.
+- **Rejected:** logging only that a key was pressed.
+
+## 2026-12-28 · Copy Text: plain text with lists, the same for Capture Text
+- **Decision:** the editor's Copy Text tool and the Capture Text action share `TextRecognition.readable`, and `PlainText`
+  writes what it finds: line breaks kept, one blank line where the picture has a gap, bullets as `- item`, numbers as they
+  are, a wrapped list item joined. Nested bullets come out flat. A QR code in the area still wins over the text.
+- **Why:** the user first thought of detecting Markdown, then settled on plain content that recognizes list items. The same
+  area should give the same text from either place.
+- **Bullets are also looked for in the pixels:** Vision reads most as "•" or "-", but often drops one more than about a
+  letter's height from its text (`Pixels.bullet`, only at the start of a row, where icons are rarer).
+- **Limits:** columns side by side are read across, row by row. A small round icon before a line reads as a bullet.
+- **Rejected:** Markdown headings, bold and tables; joining wrapped paragraphs (only list items are).
+
 ## 2026-11-13 · GIF recordings: one length, the lazy countdown, edited like a screenshot
 - **Decision:** GIF Region, Screen and Window run the lazy countdown, then record a fixed rectangle with `screencapture -v -R`
   for Settings → Shortcuts → Length (Stop Recording in the menu, or the same shortcut, ends it sooner and keeps it).
