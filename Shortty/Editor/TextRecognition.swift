@@ -2,7 +2,7 @@ import AppKit
 import simd
 import Vision
 
-/// On-device Vision: line boxes for Blur Text / Erase Text, Capture Text's text-or-QR reading, and Text Card's colored text.
+/// On-device Vision: line boxes for Blur Text / Erase Text, the text-or-QR reading of Capture Text and Copy Text, and Text Card's colored text.
 /// (Recognize Text in the editor uses Live Text instead.)
 nonisolated enum TextRecognition {
     /// Boxes around each line of text inside `rect` (image px, top-left origin), padded a little. Fast mode.
@@ -22,7 +22,8 @@ nonisolated enum TextRecognition {
         }
     }
 
-    /// Capture Text: a QR code / barcode's contents if there is one, else the text (lines top to bottom). Accurate mode.
+    /// Capture Text and Copy Text: a QR code / barcode's contents if there is one, else the text, as `PlainText` writes it.
+    /// Accurate mode.
     static func readable(in image: CGImage) -> Readable? {
         let codes = VNDetectBarcodesRequest()
         let text = VNRecognizeTextRequest()
@@ -32,10 +33,45 @@ nonisolated enum TextRecognition {
         try? VNImageRequestHandler(cgImage: image).perform([codes, text])
         let payloads = (codes.results ?? []).compactMap(\.payloadStringValue)
         if !payloads.isEmpty { return .code(payloads.joined(separator: "\n")) }
-        let lines = (text.results ?? [])
-            .sorted { abs($0.boundingBox.maxY - $1.boundingBox.maxY) > 0.01 ? $0.boundingBox.maxY > $1.boundingBox.maxY : $0.boundingBox.minX < $1.boundingBox.minX }
-            .compactMap { $0.topCandidates(1).first?.string }
-        return lines.isEmpty ? nil : .text(lines.joined(separator: "\n"))
+        var lines = (text.results ?? []).compactMap { observation in
+            observation.topCandidates(1).first.map { PlainText.Line(string: $0.string, box: pixelRect(observation.boundingBox, in: image)) }
+        }
+        guard !lines.isEmpty else { return nil }
+        // Vision leaves out many bullets that sit far from their text. Only at the start of a row: further in, it's an icon.
+        if let pixels = Pixels(image) {
+            let boxes = lines.map(\.box)
+            for (index, box) in boxes.enumerated() {
+                guard let bullet = pixels.bullet(leftOf: box),
+                      !boxes.contains(where: { $0.minX < bullet.maxX && $0.minY < box.midY && $0.maxY > box.midY }) else { continue }
+                lines[index].string = "• " + lines[index].string
+                lines[index].box = box.union(bullet)
+            }
+        }
+        return .text(PlainText.format(lines))
+    }
+
+    /// Vision's normalized, bottom-left box in image px, top-left origin.
+    private static func pixelRect(_ box: CGRect, in image: CGImage) -> CGRect {
+        let (width, height) = (CGFloat(image.width), CGFloat(image.height))
+        return CGRect(x: box.minX * width, y: (1 - box.maxY) * height, width: box.width * width, height: box.height * height)
+    }
+
+    /// Top to bottom, left to right: pieces whose middles fall within a row's height share it.
+    static func rows<Piece>(_ pieces: [Piece], box: (Piece) -> CGRect) -> [[Piece]] {
+        var rows: [[Piece]] = []
+        for piece in pieces.sorted(by: { box($0).minY < box($1).minY }) {
+            if let last = rows.last?.last, abs(box(piece).midY - box(last).midY) < min(box(piece).height, box(last).height) / 2 {
+                rows[rows.count - 1].append(piece)
+            } else {
+                rows.append([piece])
+            }
+        }
+        return rows.map { $0.sorted { box($0).minX < box($1).minX } }
+    }
+
+    static func median(_ values: [CGFloat]) -> CGFloat {
+        let sorted = values.sorted()
+        return sorted.isEmpty ? 1 : max(sorted[(sorted.count - 1) / 2], 1) // the lower one of an even count
     }
 }
 
@@ -59,10 +95,6 @@ nonisolated extension TextRecognition {
         request.recognitionLevel = .accurate
         request.usesLanguageCorrection = false
         try? VNImageRequestHandler(cgImage: crop).perform([request])
-        let size = CGSize(width: crop.width, height: crop.height)
-        func pixelRect(_ box: CGRect) -> CGRect { // normalized, bottom-left → crop px, top-left
-            CGRect(x: box.minX * size.width, y: (1 - box.maxY) * size.height, width: box.width * size.width, height: box.height * size.height)
-        }
 
         struct Word { let range: Range<String.Index>; let color: NSColor? }
         struct Piece { let string: String; let box: CGRect; let words: [Word] }
@@ -84,24 +116,15 @@ nonisolated extension TextRecognition {
                 if !isSpace, start == nil { start = index }
                 if isSpace, let from = start {
                     let box = (try? candidate.boundingBox(for: from..<index))?.boundingBox ?? observation.boundingBox
-                    words.append(Word(range: from..<index, color: snapped(pixels.inkColor(in: pixelRect(box), background: background))))
+                    words.append(Word(range: from..<index, color: snapped(pixels.inkColor(in: pixelRect(box, in: crop), background: background))))
                     start = nil
                 }
             }
-            return Piece(string: string, box: pixelRect(observation.boundingBox), words: words)
+            return Piece(string: string, box: pixelRect(observation.boundingBox, in: crop), words: words)
         }
         guard !pieces.isEmpty else { return nil }
 
-        // Rows: pieces whose middles fall within a row's height share it.
-        var rows: [[Piece]] = []
-        for piece in pieces.sorted(by: { $0.box.minY < $1.box.minY }) {
-            if let last = rows.last?.last, abs(piece.box.midY - last.box.midY) < min(piece.box.height, last.box.height) / 2 {
-                rows[rows.count - 1].append(piece)
-            } else {
-                rows.append([piece])
-            }
-        }
-        rows = rows.map { $0.sorted { $0.box.minX < $1.box.minX } }
+        let rows = rows(pieces, box: \.box)
         let charWidth = median(pieces.map { $0.box.width / CGFloat(max($0.string.count, 1)) })
         // The distance from one line to the next (the median, so one line split in two can't shrink it); a gap of two is one blank line.
         let tops = rows.map { $0.map(\.box.minY).min() ?? 0 }
@@ -127,11 +150,6 @@ nonisolated extension TextRecognition {
             }
         }
         return StyledText(text: text, background: background)
-    }
-
-    private static func median(_ values: [CGFloat]) -> CGFloat {
-        let sorted = values.sorted()
-        return sorted.isEmpty ? 1 : max(sorted[(sorted.count - 1) / 2], 1) // the lower one of an even count
     }
 }
 
@@ -195,6 +213,26 @@ private nonisolated struct Pixels {
         }
         guard farthest > 0.15 else { return nil }
         return dominantColor(in: area) { simd_distance($0, back) > farthest * 0.6 }
+    }
+
+    /// A small mark alone to the left of a line of text, about at its middle: its bullet.
+    func bullet(leftOf line: CGRect) -> CGRect? {
+        let search = CGRect(x: line.minX - line.height * 5, y: line.minY, width: line.height * 5, height: line.height)
+            .integral.intersection(CGRect(x: 0, y: 0, width: width, height: height))
+        guard !search.isNull, search.width >= 4, search.height >= 4 else { return nil }
+        let back = dominantColor(in: search).rgbVector
+        func ink(_ x: Int) -> [Int] { (Int(search.minY)..<Int(search.maxY)).filter { simd_distance(rgb(x, $0), back) > 0.15 } }
+
+        let columns = (Int(search.minX)..<Int(search.maxX)).reversed()
+        // The box may start a pixel into the first letter: look from the first empty column.
+        guard let gap = columns.first(where: { ink($0).isEmpty }), let right = columns.first(where: { $0 < gap && !ink($0).isEmpty }) else { return nil }
+        let left = (columns.first { $0 < right && ink($0).isEmpty } ?? Int(search.minX) - 1) + 1
+        let rows = (left...right).flatMap(ink)
+        guard let top = rows.min(), let bottom = rows.max() else { return nil }
+        let mark = CGRect(x: left, y: top, width: right - left + 1, height: bottom - top + 1)
+        let isSmall = max(mark.width, mark.height) <= line.height * 0.7 && mark.width >= 2 && abs(mark.midY - line.midY) <= line.height / 4
+        let isAlone = (max(Int(search.minX), left - Int(line.height / 2))..<left).allSatisfy { ink($0).isEmpty }
+        return isSmall && isAlone ? mark : nil
     }
 }
 

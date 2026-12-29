@@ -83,7 +83,7 @@ final class CanvasScrollView: NSScrollView {
             _ = model.backdrop
             _ = model.crop
             _ = model.cropBox
-            _ = model.textCardBox
+            _ = model.textAreaBox
             _ = model.tool
         } onChange: { [weak self] in
             Task { @MainActor in
@@ -260,8 +260,8 @@ private final class CanvasView: NSView {
         case cropping(start: CGPoint)
         case cropResize(box: CGRect, handle: Handle)
         case cropMove(box: CGRect, start: CGPoint)
-        /// Text Card: dragging over the text to turn into a card.
-        case textCard(start: CGPoint)
+        /// Text Card and Copy Text: dragging over the text to read.
+        case textArea(start: CGPoint)
         /// Text tool: the button is still down after starting new text; dragging aims the callout's pointer.
         case aimingText(id: Annotation.ID, pointer: CGPoint)
         /// Select tool: dragging over empty space to pick several annotations, then moving them together.
@@ -443,8 +443,8 @@ private final class CanvasView: NSView {
         } else if model.tool == .crop {
             drag = cropDrag(at: point)
             return
-        } else if model.tool == .textCard {
-            drag = .textCard(start: point)
+        } else if model.tool == .textCard || model.tool == .copyText {
+            drag = .textArea(start: point)
             return
         } else if let hit = annotation(at: point), hit.tool == model.tool,
                   [.step, .text].contains(hit.tool) || hit.id == model.selection && [.magnifier, .blur, .spotlight].contains(hit.tool) {
@@ -466,7 +466,7 @@ private final class CanvasView: NSView {
             case .spotlight: .spotlight(rect: CGRect(origin: point, size: .zero), shape: model.spotlightShape)
             case .magnifier: .magnifier(source: CGRect(origin: point, size: .zero), target: CGRect(origin: point, size: .zero), shape: model.magnifierShape)
             case .step: .step(center: point, tip: nil) // dragging before letting go pulls out a pointer
-            case .pencil, .select, .text, .recognizeText, .textCard, .crop, .ruler: .stroke([point, point]) // 2 points so a click draws a dot
+            case .pencil, .select, .text, .recognizeText, .textCard, .copyText, .crop, .ruler: .stroke([point, point]) // 2 points so a click draws a dot
             }
             let annotation = Annotation(shape: shape, color: model.color, width: model.width(for: model.tool))
             model.annotations.append(annotation)
@@ -503,10 +503,11 @@ private final class CanvasView: NSView {
         case .cropping, .cropResize, .cropMove:
             if let box = model.cropBox, box.width < 4 || box.height < 4 { model.cropBox = nil }
             return
-        case .textCard:
-            let box = model.textCardBox
-            model.textCardBox = nil
-            if let box, box.width >= 8, box.height >= 8 { model.onTextCard?(box) }
+        case .textArea:
+            let box = model.textAreaBox
+            model.textAreaBox = nil
+            guard let box, box.width >= 8, box.height >= 8 else { return }
+            if model.tool == .copyText { model.readText(in: box) } else { model.onTextCard?(box) }
             return
         case .aimingText:
             return // part of creating the text: typing records it, with the pointer, as one undo step
@@ -674,9 +675,9 @@ private final class CanvasView: NSView {
             var offset = CGPoint(x: point.x - start.x, y: point.y - start.y)
             if shift { abs(offset.x) > abs(offset.y) ? (offset.y = 0) : (offset.x = 0) } // Shift: move along one axis
             model.annotations = annotationsBeforeDrag.map { model.group.contains($0.id) ? $0.moved(by: offset) : $0 }
-        case .textCard(let start):
+        case .textArea(let start):
             let box = Annotation.dragRect(from: start, to: point, square: false).intersection(model.contentRect.intersection(model.image.bounds)) // not what the crop hides
-            model.textCardBox = box.isNull ? nil : box
+            model.textAreaBox = box.isNull ? nil : box
         }
     }
 
@@ -881,7 +882,7 @@ private final class AnnotationLayerView: CanvasLayer {
         if model.tool == .crop, let crop = model.cropBox {
             drawCropBox(crop, screenPoint: screenPoint)
         }
-        if let box = model.textCardBox {
+        if let box = model.textAreaBox {
             let outline = NSBezierPath(rect: box)
             outline.lineWidth = 1.5 * screenPoint
             outline.setLineDash([6 * screenPoint, 4 * screenPoint], count: 2, phase: 0)

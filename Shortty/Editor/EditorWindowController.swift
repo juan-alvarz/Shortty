@@ -96,7 +96,7 @@ final class EditorWindowController: NSWindowController {
     /// capture (kept in the history; the screenshot keeps its edits there too).
     func makeTextCard(from area: CGRect) {
         guard let window else { return }
-        let image = model.textCardSource
+        let image = model.textSource
         model.toast = "Reading text…"
         Task {
             let found = await Task.detached(priority: .userInitiated) { TextRecognition.styledText(in: image, rect: area) }.value
@@ -154,7 +154,7 @@ final class EditorWindowController: NSWindowController {
 
     private static let toolKeys: [String: EditorModel.Tool] = [
         "v": .select, "p": .pencil, "a": .arrow, "t": .text, "r": .rectangle, "o": .ellipse,
-        "m": .magnifier, "b": .blur, "s": .spotlight, "x": .recognizeText, "n": .step, "k": .textCard, "c": .crop, "u": .ruler,
+        "m": .magnifier, "b": .blur, "s": .spotlight, "x": .recognizeText, "n": .step, "k": .textCard, "y": .copyText, "c": .crop, "u": .ruler,
     ]
 
     /// Holding ⌘ alone shows each tool's key on its button. Internal for the self-check.

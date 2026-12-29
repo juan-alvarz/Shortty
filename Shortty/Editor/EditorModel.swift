@@ -4,7 +4,7 @@ import SwiftUI
 
 @Observable
 final class EditorModel {
-    enum Tool { case select, pencil, arrow, text, rectangle, ellipse, step, magnifier, blur, spotlight, recognizeText, textCard, crop, ruler }
+    enum Tool { case select, pencil, arrow, text, rectangle, ellipse, step, magnifier, blur, spotlight, recognizeText, textCard, copyText, crop, ruler }
 
     private(set) var image: CGImage
     /// False until the first capture/image is loaded (the window starts with a 1px placeholder).
@@ -63,8 +63,8 @@ final class EditorModel {
     @ObservationIgnored var onInsertCapture: (() -> Void)?
     /// Pin to screen: the window controller floats the finished picture and closes the editor.
     @ObservationIgnored var onPin: ((CGImage) -> Void)?
-    /// Text Card: the area being dragged over (image px), shown until the mouse goes up.
-    var textCardBox: CGRect?
+    /// Text Card and Copy Text: the area being dragged over (image px), shown until the mouse goes up.
+    var textAreaBox: CGRect?
     /// Select tool: the area being dragged over to pick several annotations, shown until the mouse goes up.
     var marqueeBox: CGRect?
     /// Ruler tool: the pointer (image px) while it's over the canvas, and which runs it measures.
@@ -72,8 +72,8 @@ final class EditorModel {
     var rulerAxes: RulerPixels.Axes = .both
     /// Text Card: the window controller reads the area's text and opens the card panel.
     @ObservationIgnored var onTextCard: ((CGRect) -> Void)?
-    /// What Text Card reads: the screenshot with its blur/erase drawn in, so hidden text stays hidden.
-    var textCardSource: CGImage { image.rendering(annotations.filter { $0.tool == .blur }, crop: image.bounds) }
+    /// What Text Card and Copy Text read: the screenshot with its blur/erase drawn in, so hidden text stays hidden.
+    var textSource: CGImage { image.rendering(annotations.filter { $0.tool == .blur }, crop: image.bounds) }
 
     func pin() {
         endEditing()
@@ -209,8 +209,8 @@ final class EditorModel {
     }
     var showsArrowStyles: Bool { optionsTool == .arrow }
     var showsTextStyles: Bool { optionsTool == .text }
-    /// Crop, Recognize Text, Text Card and Ruler have buttons or a hint instead; erase has nothing to adjust.
-    var showsWidthSlider: Bool { optionsTool != .crop && optionsTool != .recognizeText && optionsTool != .textCard && optionsTool != .ruler && (optionsTool != .blur || redactStyle.usesStrength) }
+    /// Crop, the text tools and Ruler have buttons or a hint instead; erase has nothing to adjust.
+    var showsWidthSlider: Bool { ![.crop, .recognizeText, .textCard, .copyText, .ruler].contains(optionsTool) && (optionsTool != .blur || redactStyle.usesStrength) }
     var currentWidthRange: ClosedRange<CGFloat> {
         switch optionsTool {
         case .text: 12...120
@@ -266,6 +266,18 @@ final class EditorModel {
         guard let i = annotations.firstIndex(where: { $0.id == id }), case .redact(let rect, let style, _) = annotations[i].shape else { return }
         let boxes = style.textOnly ? TextRecognition.lineBoxes(in: image, rect: rect) : []
         annotations[i].shape = .redact(rect: rect, style: style, textBoxes: boxes)
+    }
+
+    // MARK: Copy Text
+
+    /// Reads the area's text and puts it on the clipboard, like Capture Text. An area without text leaves the clipboard alone.
+    func readText(in area: CGRect) {
+        guard let picture = textSource.cropping(to: area.integral) else { return }
+        toast = "Reading text…"
+        Task {
+            let found = await Task.detached(priority: .userInitiated) { TextRecognition.readable(in: picture) }.value
+            toast = TextCapture.copy(found, to: textPasteboard)
+        }
     }
 
     // MARK: Recognize Text (Live Text)

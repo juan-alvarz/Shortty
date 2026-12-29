@@ -11,7 +11,7 @@ enum TextCapture {
         FloatingToast.show(copy(found, to: .general), near: rect)
     }
 
-    /// Puts what was found on the pasteboard and returns the notice to show.
+    /// Puts what was found on the pasteboard and returns the notice to show. Also the editor's Copy Text tool.
     static func copy(_ found: Readable?, to pasteboard: NSPasteboard) -> String {
         guard let found else { return "No text found" }
         pasteboard.clearContents()

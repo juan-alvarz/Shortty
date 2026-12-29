@@ -61,7 +61,8 @@ extension EditorLayout {
     /// The narrowest window that still fits the layout's bars.
     var minWidth: CGFloat {
         switch self {
-        case .classic, .twoRows: 920
+        case .classic: 990
+        case .twoRows: 920
         case .sidebars: 760
         case .canvasFirst: 680
         }
@@ -87,8 +88,8 @@ private let drawingTools: [(tool: EditorModel.Tool, icon: IconKind, name: String
 ]
 private let effectTools: [(tool: EditorModel.Tool, icon: IconKind, name: String, key: String)] = [
     (.magnifier, .magnifier, "Magnifier", "M"), (.blur, .blur, "Blur", "B"), (.spotlight, .spotlight, "Spotlight", "S"),
-    (.recognizeText, .recognizeText, "Recognize Text", "X"), (.textCard, .textCard, "Text Card", "K"), (.crop, .crop, "Crop", "C"),
-    (.ruler, .ruler, "Ruler", "U"),
+    (.recognizeText, .recognizeText, "Recognize Text", "X"), (.textCard, .textCard, "Text Card", "K"),
+    (.copyText, .copyText, "Copy Text", "Y"), (.crop, .crop, "Crop", "C"), (.ruler, .ruler, "Ruler", "U"),
 ]
 
 extension EditorModel.Tool {
@@ -896,6 +897,8 @@ private struct ToolOptions: View {
                 }
             case .textCard:
                 hint("Drag over text to turn it into a card")
+            case .copyText:
+                hint("Drag over text to copy it")
             case .ruler:
                 hint("Point at something to measure it · hold 1 or 2 for one direction")
             case .recognizeText:
