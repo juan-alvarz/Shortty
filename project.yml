@@ -24,8 +24,8 @@ targets:
     info:
       path: Shortty/Resources/Info.plist
       properties:
-        CFBundleShortVersionString: "1.4.1.1" # x.y.z for a GitHub release, x.y.z.N for dev builds after it
-        CFBundleVersion: "15.1"
+        CFBundleShortVersionString: "1.4.1.2" # x.y.z for a GitHub release, x.y.z.N for dev builds after it
+        CFBundleVersion: "15.2"
         LSUIElement: true
         LSApplicationCategoryType: public.app-category.utilities
         CFBundleDocumentTypes:
