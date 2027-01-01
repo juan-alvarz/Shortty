@@ -6,10 +6,11 @@ import Carbon.HIToolbox
 final class PinWindow: OverlayPanel {
     private static var open: [PinWindow] = []
     private var image: CGImage { (contentView as! PinView).image }
+    private var retina = false
 
     /// Pins `image` at its natural size (clamped to the screen), centered on `near` when given.
     @discardableResult
-    static func pin(_ image: CGImage, near frame: NSRect? = nil) -> PinWindow {
+    static func pin(_ image: CGImage, retina: Bool = false, near frame: NSRect? = nil) -> PinWindow {
         let screen = NSScreen.screens.first { $0.frame.intersects(frame ?? .zero) } ?? NSScreen.main ?? NSScreen.screens[0]
         let scale = screen.backingScaleFactor
         var size = NSSize(width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale)
@@ -18,6 +19,7 @@ final class PinWindow: OverlayPanel {
         size = NSSize(width: size.width * fit, height: size.height * fit)
         let center = frame.map { CGPoint(x: $0.midX, y: $0.midY) } ?? CGPoint(x: screen.visibleFrame.midX, y: screen.visibleFrame.midY)
         let window = PinWindow(image: image, frame: NSRect(x: center.x - size.width / 2, y: center.y - size.height / 2, width: size.width, height: size.height))
+        window.retina = retina
         open.append(window)
         window.orderFrontRegardless()
         window.makeKey()
@@ -66,12 +68,12 @@ final class PinWindow: OverlayPanel {
     }
 
     @objc private func copyImage() {
-        ImageExport.copy(image)
+        ImageExport.copy(ImageExport.sized(image, retina: retina))
         FloatingToast.show(ImageExport.copiedNotice, near: frame)
     }
 
     @objc private func saveImage() {
-        guard let url = try? ImageExport.save(image, to: AppSettings.shared.saveFolder) else { return }
+        guard let url = try? ImageExport.save(ImageExport.sized(image, retina: retina), to: AppSettings.shared.saveFolder) else { return }
         FloatingToast.show(ImageExport.savedNotice(url), near: frame)
     }
 }

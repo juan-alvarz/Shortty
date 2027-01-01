@@ -2,7 +2,8 @@ import AppKit
 import simd
 import Vision
 
-/// On-device Vision: line boxes for Blur Text / Erase Text, the text-or-QR reading of Capture Text and Copy Text, and Text Card's colored text.
+/// On-device Vision: line boxes for Blur Text / Erase Text, the private info Blur hides, the text-or-QR reading of Capture Text
+/// and Copy Text, and Text Card's colored text.
 /// (Recognize Text in the editor uses Live Text instead.)
 nonisolated enum TextRecognition {
     /// Boxes around each line of text inside `rect` (image px, top-left origin), padded a little. Fast mode.
@@ -15,11 +16,59 @@ nonisolated enum TextRecognition {
         try? VNImageRequestHandler(cgImage: crop).perform([request])
         return (request.results ?? []).map { observation in
             let box = observation.boundingBox // normalized, bottom-left origin
-            let line = CGRect(x: area.minX + box.minX * area.width, y: area.minY + (1 - box.maxY) * area.height,
-                              width: box.width * area.width, height: box.height * area.height)
-            let pad = max(2, line.height * 0.2)
-            return line.insetBy(dx: -pad, dy: -pad)
+            return padded(CGRect(x: area.minX + box.minX * area.width, y: area.minY + (1 - box.maxY) * area.height,
+                                 width: box.width * area.width, height: box.height * area.height))
         }
+    }
+
+    /// Boxes around the emails, phone numbers, card numbers and API keys in the picture (`PrivateInfo`). Accurate mode
+    /// without language correction, since a key isn't a word.
+    /// Read in tiles, because Vision shrinks a big picture and then finds nothing at all, which would pass for clean:
+    /// up to 2000 px across it reads letters of 20 px, up to 1000 px the small ones (measured). Tiles overlap by half
+    /// their width, so what one cuts is whole in the next.
+    static func privateBoxes(in image: CGImage) -> [CGRect] {
+        let size = image.bounds.size
+        var tiles: [CGRect] = []
+        for side: CGFloat in [2000, 1000] {
+            for y in stride(from: 0, to: max(size.height - 100, 1), by: side - 100) {
+                for x in stride(from: 0, to: max(size.width - side / 2, 1), by: side / 2) { tiles.append(CGRect(x: x, y: y, width: side, height: side)) }
+            }
+        }
+        return merged(tiles.flatMap { tile -> [CGRect] in
+            let area = tile.intersection(image.bounds)
+            guard !Task.isCancelled, let crop = image.cropping(to: area) else { return [] }
+            let request = VNRecognizeTextRequest()
+            request.recognitionLevel = .accurate
+            request.usesLanguageCorrection = false
+            try? VNImageRequestHandler(cgImage: crop).perform([request])
+            return (request.results ?? []).flatMap { observation -> [CGRect] in
+                guard let line = observation.topCandidates(1).first else { return [] }
+                return PrivateInfo.ranges(in: line.string).map { range in
+                    let box = (try? line.boundingBox(for: range))?.boundingBox ?? observation.boundingBox
+                    return padded(pixelRect(box, in: crop).offsetBy(dx: area.minX, dy: area.minY))
+                }
+            }
+        })
+    }
+
+    /// Boxes that cover the same piece of a line as one.
+    private static func merged(_ boxes: [CGRect]) -> [CGRect] {
+        boxes.reduce(into: []) { kept, next in
+            var box = next
+            kept.removeAll { other in
+                let shared = other.intersection(box)
+                guard !shared.isNull, shared.height > min(other.height, box.height) / 2 else { return false }
+                box = box.union(other)
+                return true
+            }
+            kept.append(box)
+        }
+    }
+
+    /// A little room around recognized text, so no edge of a letter shows.
+    private static func padded(_ box: CGRect) -> CGRect {
+        let pad = max(2, box.height * 0.2)
+        return box.insetBy(dx: -pad, dy: -pad)
     }
 
     /// Capture Text and Copy Text: a QR code / barcode's contents if there is one, else the text, as `PlainText` writes it.

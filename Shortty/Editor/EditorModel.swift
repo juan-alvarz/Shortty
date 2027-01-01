@@ -91,33 +91,32 @@ final class EditorModel {
     /// Called after copy/save with what to tell the user, so the window can close and say it.
     var onFinish: ((_ notice: String) -> Void)?
 
-    /// What undo restores: the annotations and the crop.
-    private struct Snapshot {
-        var annotations: [Annotation]
-        var crop: CGRect?
-    }
-    @ObservationIgnored private var undoStack: [Snapshot] = []
-    @ObservationIgnored private var redoStack: [Snapshot] = []
-    /// Annotations from before a live slider drag; set while one is in progress.
-    @ObservationIgnored private var annotationsBeforeLiveChange: [Annotation]?
-    var isLiveChanging: Bool { annotationsBeforeLiveChange != nil }
+    @ObservationIgnored private var undoStack: [SavedEdits] = []
+    @ObservationIgnored private var redoStack: [SavedEdits] = []
+    /// The edits from before a live drag (a slider, a trim handle); set while one is in progress.
+    @ObservationIgnored private var editsBeforeLiveChange: SavedEdits?
+    var isLiveChanging: Bool { editsBeforeLiveChange != nil }
 
     init(image: CGImage) { self.image = image }
 
     /// Replaces the image for a new capture. A capture from the history gets back the edits saved with it.
     func load(_ image: CGImage, from file: URL? = nil) {
         saveEdits() // the capture being replaced keeps its edits
+        privateSearch?.cancel()
+        privateSearch = nil
         self.image = image
         sourceFile = file
         frames = file.flatMap { $0.pathExtension == "gif" ? CGImageSourceCreateWithURL($0 as CFURL, nil) : nil }
         frameCount = frames.map(CGImageSourceGetCount) ?? 1
         frame = 0
-        isPlaying = isGIF
         hasImage = true
         let saved = file.flatMap(CaptureHistory.loadEdits(for:))
         annotations = saved?.annotations ?? []
         selection = nil
         crop = saved?.crop
+        trim = saved?.trim
+        showFrame(keptFrames.lowerBound)
+        isPlaying = isGIF
         cropBox = nil
         recognizedText = nil
         hasTextSelection = false
@@ -136,10 +135,23 @@ final class EditorModel {
     private(set) var frame = 0
     var isGIF: Bool { frameCount > 1 }
     private var gif: URL? { isGIF ? sourceFile : nil }
-    private var edits: SavedEdits { SavedEdits(annotations: annotations, crop: crop) }
+    private var edits: SavedEdits { SavedEdits(annotations: annotations, crop: crop, trim: trim) }
     @ObservationIgnored private var playback: Task<Void, Never>?
 
-    /// Loops through the frames. Picking a tool or pressing on the picture pauses it, so you draw on a still frame.
+    /// The part of the recording that plays and is handed over; nil is all of it. Like the crop, nothing is thrown away.
+    private(set) var trim: ClosedRange<Int>? { didSet { scheduleSave() } }
+    var keptFrames: ClosedRange<Int> { trim ?? 0...(frameCount - 1) }
+
+    /// Cuts what comes before `first` or after `last`, and shows the frame at the cut. At least one frame stays.
+    func trim(first: Int) { trim(to: first.clamped(to: 0...keptFrames.upperBound)...keptFrames.upperBound, showing: \.lowerBound) }
+    func trim(last: Int) { trim(to: keptFrames.lowerBound...last.clamped(to: keptFrames.lowerBound...(frameCount - 1)), showing: \.upperBound) }
+
+    private func trim(to range: ClosedRange<Int>, showing end: KeyPath<ClosedRange<Int>, Int>) {
+        trim = range == 0...(frameCount - 1) ? nil : range
+        showFrame(range[keyPath: end])
+    }
+
+    /// Loops through the frames kept. Picking a tool or pressing on the picture pauses it, so you draw on a still frame.
     var isPlaying = false { didSet { updatePlayback() } }
     /// False while the editor is closed, minimized or fully covered: no frames are decoded, and playing goes on after.
     @ObservationIgnored var isOnScreen = true { didSet { updatePlayback() } }
@@ -149,7 +161,7 @@ final class EditorModel {
         guard isPlaying, isOnScreen else { return }
         playback = Task { [weak self] in
             while (try? await Task.sleep(for: .seconds(1) / GIF.framesPerSecond)) != nil, let self {
-                self.showFrame((self.frame + 1) % self.frameCount)
+                self.showFrame(self.keptFrames.contains(self.frame + 1) ? self.frame + 1 : self.keptFrames.lowerBound)
             }
         }
     }
@@ -157,7 +169,7 @@ final class EditorModel {
     /// shortcut: ImageIO decodes a GIF from its start, so jumping back in a long full-screen recording takes up to
     /// half a second (playing forward is 6 ms a frame). Keep decoded frames if scrubbing needs to be smooth.
     func showFrame(_ index: Int) {
-        guard let frames, let next = CGImageSourceCreateImageAtIndex(frames, index, nil) else { return }
+        guard index != frame, let frames, let next = CGImageSourceCreateImageAtIndex(frames, index, nil) else { return }
         frame = index
         image = next
     }
@@ -198,7 +210,14 @@ final class EditorModel {
         let pad = backdrop.paddingSize(for: contentRect)
         return contentRect.insetBy(dx: -pad, dy: -pad)
     }
-    var pixelSize: String { "\(Int(canvasRect.width))×\(Int(canvasRect.height))px" }
+    var isRetina: Bool { sourceFile?.isRetina == true }
+    /// What Copy, Save and drags hand over is at 1×.
+    var exportsAt1x: Bool { isRetina && AppSettings.shared.exportsAt1x }
+    /// The size of what's handed over.
+    var pixelSize: String {
+        let scale: CGFloat = exportsAt1x ? 0.5 : 1
+        return "\(Int((canvasRect.width * scale).rounded()))×\(Int((canvasRect.height * scale).rounded()))px"
+    }
     var selectedAnnotation: Annotation? { annotations.first { $0.id == selection } }
     private var selectedIndex: Int? { annotations.firstIndex { $0.id == selection } }
 
@@ -270,6 +289,35 @@ final class EditorModel {
         guard let i = annotations.firstIndex(where: { $0.id == id }), case .redact(let rect, let style, _) = annotations[i].shape else { return }
         let boxes = style.textOnly ? TextRecognition.lineBoxes(in: image, rect: rect) : []
         annotations[i].shape = .redact(rect: rect, style: style, textBoxes: boxes)
+    }
+
+    // MARK: Blur Private Info
+
+    /// Set while it's looking: a few seconds for a big picture. The button says so.
+    private(set) var privateSearch: Task<Void, Never>?
+
+    /// Finds the emails, phone numbers, card numbers and API keys in the whole picture and hides each one, as its own blur
+    /// (or erase, when that's picked) so a wrong guess can be deleted. All of them are one undo step.
+    func hidePrivateInfo() {
+        guard privateSearch == nil else { return }
+        let picture = textSource // what's hidden already isn't found again
+        let reading = Task.detached(priority: .userInitiated) { TextRecognition.privateBoxes(in: picture) }
+        privateSearch = Task {
+            let boxes = await withTaskCancellationHandler { await reading.value } onCancel: { reading.cancel() }
+            guard !Task.isCancelled else { return } // another capture is open now
+            privateSearch = nil
+            let style: RedactStyle = redactStyle.usesStrength ? .blur : .erase
+            edit { annotations in
+                annotations += boxes.map { box in
+                    // Blocks at least half as tall as the text: with smaller ones, big letters stay readable.
+                    Annotation(shape: .redact(rect: box, style: style, textBoxes: []), color: color,
+                               width: max(width(for: .blur), min(box.height / 2, 40)))
+                }
+            }
+            let found = "\(boxes.count) private detail\(boxes.count == 1 ? "" : "s")\(isGIF ? " on this frame" : "")"
+            toast = boxes.isEmpty ? "No emails, phones, cards or keys found\(isGIF ? " on this frame" : "")"
+                : "\(style == .blur ? "Blurred" : "Erased") \(found). Check for any it missed"
+        }
     }
 
     // MARK: Copy Text
@@ -378,13 +426,13 @@ final class EditorModel {
         if undoable { edit { for i in indices { change(&$0[i]) } } } else { for i in indices { change(&annotations[i]) } }
     }
 
-    /// Slider drags: `true` when one starts, `false` when it ends, which records the whole drag as one undo step.
+    /// Slider and trim drags: `true` when one starts, `false` when it ends, which records the whole drag as one undo step.
     func liveChange(_ began: Bool) {
         if began {
-            annotationsBeforeLiveChange = annotations
-        } else if let before = annotationsBeforeLiveChange {
+            editsBeforeLiveChange = edits
+        } else if let before = editsBeforeLiveChange {
             recordChange(from: before)
-            annotationsBeforeLiveChange = nil
+            editsBeforeLiveChange = nil
         }
     }
 
@@ -424,8 +472,14 @@ final class EditorModel {
 
     /// Makes the change from `before` to the current annotations undoable (no-op if nothing changed).
     func recordChange(from before: [Annotation]) {
-        guard before != annotations else { return }
-        undoStack.append(Snapshot(annotations: before, crop: crop))
+        var old = edits
+        old.annotations = before
+        recordChange(from: old)
+    }
+
+    private func recordChange(from before: SavedEdits) {
+        guard before != edits else { return }
+        undoStack.append(before)
         redoStack.removeAll()
     }
 
@@ -433,11 +487,13 @@ final class EditorModel {
     func redo() { step(from: &redoStack, to: &undoStack) }
 
     /// Restores the last snapshot of `source`, saving the current state onto `target`.
-    private func step(from source: inout [Snapshot], to target: inout [Snapshot]) {
+    private func step(from source: inout [SavedEdits], to target: inout [SavedEdits]) {
         guard let snapshot = source.popLast() else { return }
-        target.append(Snapshot(annotations: annotations, crop: crop))
+        target.append(edits)
         annotations = snapshot.annotations
         crop = snapshot.crop
+        trim = snapshot.trim
+        showFrame(frame.clamped(to: keptFrames))
         if selectedIndex == nil { selection = nil }
         group = group.filter { id in annotations.contains { $0.id == id } }
     }
@@ -447,18 +503,18 @@ final class EditorModel {
     /// Crops to the box being adjusted (Return or the Crop button), then goes back to Select.
     func applyCrop() {
         guard let box = cropBox?.standardized.integral, box.width >= 4, box.height >= 4 else { return }
-        undoStack.append(Snapshot(annotations: annotations, crop: crop))
-        redoStack.removeAll()
+        let before = edits
         crop = box
+        recordChange(from: before)
         tool = .select
     }
 
     /// Back to the whole picture (undoable).
     func resetCrop() {
         guard crop != nil else { return }
-        undoStack.append(Snapshot(annotations: annotations, crop: crop))
-        redoStack.removeAll()
+        let before = edits
         crop = nil
+        recordChange(from: before)
     }
 
     private func edit(_ change: (inout [Annotation]) -> Void) {
@@ -477,6 +533,7 @@ final class EditorModel {
     // MARK: Output
 
     var rendered: CGImage { image.rendering(annotations, crop: crop, backdrop: backdrop) }
+    private var exported: CGImage { ImageExport.sized(rendered, retina: isRetina) }
 
     // MARK: Inserting pictures
 
@@ -513,7 +570,7 @@ final class EditorModel {
     func copy() {
         endEditing()
         do {
-            if let gif { try ImageExport.copyGIF(gif, edits: edits, backdrop: backdrop) } else { ImageExport.copy(rendered) }
+            if let gif { try ImageExport.copyGIF(gif, edits: edits, backdrop: backdrop) } else { ImageExport.copy(exported) }
             onFinish?(ImageExport.copiedNotice)
         } catch {
             NSAlert(error: error).runModal()
@@ -524,7 +581,7 @@ final class EditorModel {
         endEditing()
         do {
             let folder = AppSettings.shared.saveFolder
-            let url = try gif.map { try ImageExport.saveGIF($0, edits: edits, backdrop: backdrop, to: folder) } ?? ImageExport.save(rendered, to: folder)
+            let url = try gif.map { try ImageExport.saveGIF($0, edits: edits, backdrop: backdrop, to: folder) } ?? ImageExport.save(exported, to: folder)
             onFinish?(ImageExport.savedNotice(url))
         } catch {
             NSAlert(error: error).runModal()
@@ -534,6 +591,6 @@ final class EditorModel {
     /// What the drag handle hands over: the finished picture as a temporary PNG, or GIF.
     func temporaryFile() throws -> URL {
         endEditing()
-        return try gif.map { try ImageExport.temporaryGIF($0, edits: edits, backdrop: backdrop) } ?? ImageExport.temporaryFile(rendered)
+        return try gif.map { try ImageExport.temporaryGIF($0, edits: edits, backdrop: backdrop) } ?? ImageExport.temporaryFile(exported)
     }
 }

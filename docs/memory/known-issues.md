@@ -2,6 +2,20 @@
 
 Newest first. An issue is fixed only once it has been checked in the installed app.
 
+## 2026-12-29 · Private Info, GIF trim and Export at 1× — new, not yet used by hand in the installed app
+- **Checked:** the self-check (synthetic drags and made-up secrets), and searches of pictures up to 5120×2880 and 1600×20000:
+  every secret of 13 px or more was covered whole; at 11 px, 4 of 29 were missed. A 5K picture takes about 4 s, a
+  20,000 px tall one 8 s.
+  Area captures of a Retina and a 1× screen, through the app's own code, got the right `@2x` mark.
+- **Not checked:** the features by hand on real captures, and the mark on a window picked with a click.
+- **Limit:** captures from before this version have no `@2x`, so they always come out at full size.
+
+## 2026-12-29 · Copy Text finds nothing in a very tall area — open
+- **Symptom:** "No text found" over most of a long scrolling capture, though the text is plain to see.
+- **Cause:** Vision's accurate mode shrinks a big picture and then reports no text (1600×20000 at 26 px: 0 of 331 lines;
+  1600×8000: all of them). Blur Text uses the fast mode, which read every line.
+- **Next:** read the area in tiles, as `TextRecognition.privateBoxes` does, joining the lines a tile cuts.
+
 ## 2026-12-29 · Work and memory left behind over long uptimes — fixed, not yet checked by hand in the installed app
 - **GIF kept playing after the red button:** 14–18% of a core with no window. Playback stopped only in the controller's
   `close()`, which the red button skips. It now stops in `windowWillClose`, and waits while the window is minimized or covered.

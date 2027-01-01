@@ -25,15 +25,15 @@ final class CaptureHistory {
     var latest: URL? { items.first }
 
     /// Moves a fresh capture file in (no re-encoding): a PNG, or a GIF recording.
-    func keep(_ file: URL) {
-        let url = nextURL(type: file.pathExtension)
+    func keep(_ file: URL, retina: Bool = false) {
+        let url = nextURL(type: file.pathExtension, retina: retina)
         guard (try? FileManager.default.moveItem(at: file, to: url)) != nil else { return }
         add(url)
     }
 
     /// Writes a capture that didn't come from a file (scrolling capture).
-    func store(_ image: CGImage) {
-        let url = nextURL()
+    func store(_ image: CGImage, retina: Bool = false) {
+        let url = nextURL(retina: retina)
         guard (try? ImageExport.writePNG(image, to: url)) != nil else { return }
         add(url)
     }
@@ -49,7 +49,7 @@ final class CaptureHistory {
         items.forEach { remove($0) }
     }
 
-    // MARK: Edits (annotations and crop), saved next to each capture
+    // MARK: Edits (annotations, crop and trim), saved next to each capture
 
     /// `<capture>.json` next to `<capture>.png`.
     static func editsURL(for capture: URL) -> URL { capture.deletingPathExtension().appendingPathExtension("json") }
@@ -59,7 +59,7 @@ final class CaptureHistory {
     /// Saves a capture's edits and a preview of how it looks with them; with nothing left to keep, removes both.
     static func saveEdits(_ edits: SavedEdits, for capture: URL, preview: () -> CGImage) {
         let url = editsURL(for: capture)
-        guard !edits.annotations.isEmpty || edits.crop != nil else {
+        guard !edits.isEmpty else {
             try? FileManager.default.removeItem(at: url)
             try? FileManager.default.removeItem(at: previewURL(for: capture))
             return
@@ -71,15 +71,7 @@ final class CaptureHistory {
 
     /// Scaled down to at most 240 px, so the strip loads it fast.
     private static func writePreview(_ image: CGImage, to url: URL) {
-        let scale = min(1, 240 / CGFloat(max(image.width, image.height, 1)))
-        let width = max(1, Int((CGFloat(image.width) * scale).rounded())), height = max(1, Int((CGFloat(image.height) * scale).rounded()))
-        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
-                                      space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-        else { return }
-        context.interpolationQuality = .high
-        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
-        guard let small = context.makeImage() else { return }
-        try? ImageExport.writePNG(small, to: url)
+        try? ImageExport.writePNG(image.scaled(by: min(1, 240 / CGFloat(max(image.width, image.height, 1)))), to: url)
     }
 
     static func loadEdits(for capture: URL) -> SavedEdits? {
@@ -114,18 +106,27 @@ final class CaptureHistory {
         return formatter
     }()
 
-    /// `<timestamp>.png`, always after the newest one so names sort in capture order (even two in the same millisecond).
-    private func nextURL(type: String = "png") -> URL {
+    /// `<timestamp>.png`, or `<timestamp>@2x.png` (see `isRetina`), always after the newest one so names sort in capture
+    /// order (even two in the same millisecond).
+    private func nextURL(type: String = "png", retina: Bool) -> URL {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let newest = items.first.flatMap(Self.date(of:)) ?? .distantPast
         let date = max(Date.now, newest.addingTimeInterval(0.0015)) // the name keeps whole milliseconds
-        return folder.appendingPathComponent("\(Self.nameFormatter.string(from: date)).\(type)")
+        return folder.appendingPathComponent("\(Self.nameFormatter.string(from: date))\(retina ? "@2x" : "").\(type)")
     }
 }
 
-/// What's kept of a capture's edits so they come back when it's reopened: everything drawn, and the crop.
-/// The backdrop isn't: it's a choice that already carries over to every capture.
-struct SavedEdits: Codable {
+extension URL {
+    /// A capture with two pixels per point. The name says so, because `screencapture` doesn't write it into the file.
+    var isRetina: Bool { deletingPathExtension().lastPathComponent.hasSuffix("@2x") }
+}
+
+/// What's kept of a capture's edits so they come back when it's reopened: everything drawn, the crop, and the frames
+/// kept of a GIF recording (nil: all). Also what undo restores.
+/// The backdrop isn't here: it's a choice that already carries over to every capture.
+struct SavedEdits: Codable, Equatable {
     var annotations: [Annotation] = []
     var crop: CGRect?
+    var trim: ClosedRange<Int>?
+    var isEmpty: Bool { self == SavedEdits() }
 }

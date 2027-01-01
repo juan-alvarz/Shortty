@@ -28,6 +28,11 @@ final class AppSettings {
         didSet { defaults.set(saveFolder.path, forKey: "saveFolder") }
     }
 
+    /// Copy, Save and drags hand over Retina captures at half the width and height.
+    var exportsAt1x: Bool {
+        didSet { defaults.set(exportsAt1x, forKey: "exportsAt1x") }
+    }
+
     /// Shutter sound when a screenshot is taken.
     var captureSound: Bool {
         didSet { defaults.set(captureSound, forKey: "captureSound") }
@@ -109,6 +114,7 @@ final class AppSettings {
         textCardWindowBar = stored.object(forKey: "textCardWindowBar") as? Bool ?? true
         captureSound = stored.object(forKey: "captureSound") as? Bool ?? true
         showsCursor = stored.bool(forKey: "showsCursor")
+        exportsAt1x = stored.bool(forKey: "exportsAt1x")
         saveFolder = stored.string(forKey: "saveFolder").map { URL(fileURLWithPath: $0, isDirectory: true) } ?? Self.downloadsFolder
         lazyDelay = (stored.object(forKey: "lazyDelay") as? Int ?? 3).clamped(to: Self.lazyDelayRange)
         gifDuration = (stored.object(forKey: "gifDuration") as? Int ?? 5).clamped(to: Self.gifDurationRange)

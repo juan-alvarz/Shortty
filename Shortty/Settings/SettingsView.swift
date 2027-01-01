@@ -30,6 +30,10 @@ struct GeneralSettingsView: View {
             }
             Section("Saving") {
                 SaveFolderRow(folder: $settings.saveFolder)
+                Toggle(isOn: $settings.exportsAt1x) {
+                    Text("Export at 1×")
+                    Text("Copy, Save and drags hand over Retina captures at half the width and height.")
+                }
             }
             Section("Editor") {
                 Picker("Layout", selection: $settings.editorLayout) {
