@@ -125,7 +125,7 @@ final class AppSettings {
 }
 
 enum EditorLayout: String, CaseIterable {
-    case classic, twoRows, sidebars, canvasFirst
+    case classic, twoRows, sidebars, canvasFirst, guided
 
     var title: String {
         switch self {
@@ -133,6 +133,7 @@ enum EditorLayout: String, CaseIterable {
         case .twoRows: "Two rows: options under the toolbar"
         case .sidebars: "Sidebars: tools left, settings right"
         case .canvasFirst: "Canvas first: floating dock"
+        case .guided: "Guided: named tools, one capture panel"
         }
     }
 }

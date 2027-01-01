@@ -62,6 +62,7 @@ struct GeneralSettingsView: View {
 /// The app icon, name and version; the version opens its release notes.
 struct AboutRow: View {
     static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
+    static let website = URL(string: "https://juan-alvarz.github.io/ShorttyLanding/")!
     /// Releases are tagged `v<version>` (see the publish routine).
     static let releaseNotes = URL(string: "https://github.com/juan-alvarz/Shortty/releases/tag/v\(version)")!
 

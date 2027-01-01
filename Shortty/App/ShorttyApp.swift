@@ -3,14 +3,41 @@ import SwiftUI
 @main
 struct ShorttyApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+    @State private var iconRemoved = false
 
     var body: some Scene {
-        MenuBarExtra {
+        // Guided has a panel instead of the menu. One scene can't be both, so the icon is whichever is inserted.
+        MenuBarExtra(isInserted: icon(shown: !showsPanel)) {
             CaptureMenu()
         } label: {
             MenuBarLabel()
         }
+        MenuBarExtra(isInserted: icon(shown: showsPanel)) {
+            CapturePanel { action in
+                Task {
+                    try? await Task.sleep(for: .milliseconds(200)) // let the panel leave the screen
+                    CaptureController.shared.perform(action)
+                }
+            }
+        } label: {
+            MenuBarLabel()
+        }
+        .menuBarExtraStyle(.window)
         Settings { SettingsView() }
+    }
+
+    private var showsPanel: Bool { AppSettings.shared.editorLayout == .guided }
+
+    /// An icon with `isInserted` can be ⌘-dragged off the menu bar. It's the only way into Shortty, so it comes right back.
+    private func icon(shown: Bool) -> Binding<Bool> {
+        Binding(get: { shown && !iconRemoved }, set: { inserted in
+            guard shown, !inserted else { return }
+            iconRemoved = true
+            Task {
+                try? await Task.sleep(for: .milliseconds(100)) // two updates: SwiftUI only acts on a change
+                iconRemoved = false
+            }
+        })
     }
 }
 
@@ -51,7 +78,7 @@ private struct CaptureMenu: View {
         item(.reopen)
             .disabled(!EditorWindowController.shared.canReopen)
         Divider()
-        Link("Shortty Website", destination: URL(string: "https://juan-alvarz.github.io/ShorttyLanding/")!)
+        Link("Shortty Website", destination: AboutRow.website)
         Button("Settings…") {
             NSApp.activate(ignoringOtherApps: true)
             openSettings()

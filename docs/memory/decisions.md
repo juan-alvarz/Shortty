@@ -2,6 +2,17 @@
 
 Newest first. Each: what was decided, why, and what was rejected.
 
+## 2026-12-31 · Guided: a fifth layout, and the only one that changes capturing
+- **Decision:** named tools grouped by purpose, one options bar in words, and a capture panel (Photo, Timer, GIF) that replaces the
+  menu bar menu while Guided is on. Classic stays the default. Shape and Copy Text stand for two tools each, which stay separate in
+  `EditorModel.Tool`; `.backdrop` and `.insert` are tools that only show their options, and the other layouts never see them.
+- **Why:** the user liked it in an interactive prototype and asked for it next to the other layouts, not in place of one.
+- **New Capture closes the editor** instead of hiding it, so the app behind is in front again (Front window needs that).
+- **Two `MenuBarExtra` scenes:** one scene can't be both a menu and a panel. `isInserted` picks one, but it also lets people ⌘-drag
+  the icon off the menu bar, so the binding puts it straight back.
+- **Rejected:** the prototype's new Settings pages, its Area/Window switch while selecting, and clicking a word in Text Card (not
+  part of a layout); the system color picker (the sliders, hex field and eyedropper are already there, behind More).
+
 ## 2026-12-29 · Private Info: patterns, leaning toward hiding
 - **Decision:** a button in Blur's options reads the whole picture and hides emails, phone numbers, card numbers and API
   keys, each as its own blur or erase. A number that only looks like a phone or a card is hidden too. Blur blocks are at

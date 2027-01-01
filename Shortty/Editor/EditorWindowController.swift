@@ -49,6 +49,7 @@ final class EditorWindowController: NSWindowController {
             FloatingToast.show(notice, near: frame)
         }
         model.onInsertCapture = { [weak self] in self?.captureAndInsert() }
+        model.onNewCapture = { [weak self] in self?.newCapture($0) }
         model.onTextCard = { [weak self] area in self?.makeTextCard(from: area) }
         model.onPin = { [weak self] image in
             PinWindow.pin(image, retina: self?.model.isRetina == true, near: self?.window?.frame)
@@ -91,6 +92,23 @@ final class EditorWindowController: NSWindowController {
             present()
             if let picture { model.insertImage(picture) }
         }
+    }
+
+    /// New Capture (Guided): the editor closes, so it isn't in the picture and the app behind it is the one in front again.
+    /// It comes back when that made no new capture: Esc, or text that went to the clipboard.
+    func newCapture(_ action: CaptureAction) {
+        let latest = CaptureHistory.shared.latest
+        close()
+        Task {
+            try? await Task.sleep(for: .milliseconds(300)) // the window fades, the other app comes forward
+            await CaptureController.shared.perform(action)?.value
+            if CaptureHistory.shared.latest == latest { present() }
+        }
+    }
+
+    /// A recent capture picked in the capture panel. The one already open keeps its undo history.
+    func open(_ file: URL) {
+        if file == model.sourceFile { present() } else if let image = CGImage.load(from: file) { show(image, file: file) }
     }
 
     /// Text Card: reads the area's text with its colors, lets the card be tuned in a sheet, then opens it as a new
@@ -139,24 +157,29 @@ final class EditorWindowController: NSWindowController {
         let historyHeight = HistoryStrip.height(for: CaptureHistory.shared) + (playbackBar ? PlaybackBar.height : 0)
         let natural = NSSize(width: CGFloat(image.width) / scale + 32 + layout.chrome.width,
                              height: CGFloat(image.height) / scale + 32 + layout.chrome.height + historyHeight)
-        return NSSize(width: max(layout.minWidth, min(natural.width, maxSize.width)), height: max(320, min(natural.height, maxSize.height)))
+        return NSSize(width: max(layout.minWidth, min(natural.width, maxSize.width)), height: max(layout.minHeight, min(natural.height, maxSize.height)))
     }
 
-    /// Keeps the window at least as wide as the current layout needs, also when the setting changes while it's open.
+    /// Keeps the window at least as big as the current layout needs, also when the setting changes while it's open.
     private func fitLayout() {
-        let minWidth = withObservationTracking { AppSettings.shared.editorLayout.minWidth } onChange: { [weak self] in
+        let layout = withObservationTracking { AppSettings.shared.editorLayout } onChange: { [weak self] in
             Task { @MainActor in self?.fitLayout() }
         }
         guard let window else { return }
-        window.contentMinSize = NSSize(width: minWidth, height: 320)
+        window.contentMinSize = NSSize(width: layout.minWidth, height: layout.minHeight)
         let size = window.contentLayoutRect.size
-        if size.width < minWidth { window.setContentSize(NSSize(width: minWidth, height: size.height)) }
+        if size.width < layout.minWidth || size.height < layout.minHeight {
+            window.setContentSize(NSSize(width: max(size.width, layout.minWidth), height: max(size.height, layout.minHeight)))
+        }
     }
 
     private static let toolKeys: [String: EditorModel.Tool] = [
         "v": .select, "p": .pencil, "a": .arrow, "t": .text, "r": .rectangle, "o": .ellipse,
         "m": .magnifier, "b": .blur, "s": .spotlight, "x": .recognizeText, "n": .step, "k": .textCard, "y": .copyText, "c": .crop, "u": .ruler,
     ]
+
+    /// Only Guided shows these two as tools.
+    private static let guidedToolKeys: [String: EditorModel.Tool] = ["g": .backdrop, "i": .insert]
 
     /// Holding ⌘ alone shows each tool's key on its button. Internal for the self-check.
     func modifiersChanged(_ event: NSEvent) {
@@ -230,7 +253,8 @@ final class EditorWindowController: NSWindowController {
         case kVK_UpArrow where hasSelection: model.nudgeSelection(by: CGPoint(x: 0, y: -step))
         case kVK_DownArrow where hasSelection: model.nudgeSelection(by: CGPoint(x: 0, y: step))
         default:
-            guard flags.isDisjoint(with: [.option, .control]), let tool = Self.toolKeys[key] else { return false }
+            guard flags.isDisjoint(with: [.option, .control]),
+                  let tool = Self.toolKeys[key] ?? (AppSettings.shared.editorLayout == .guided ? Self.guidedToolKeys[key] : nil) else { return false }
             model.tool = tool
         }
         return true

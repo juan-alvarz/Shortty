@@ -4,7 +4,8 @@ import SwiftUI
 /// Hand-drawn line icons (20×20 design grid, 1.5pt stroke) so the editor doesn't depend on SF Symbols.
 enum IconKind {
     case copy, save, drag, pin, insertImage, backdrop, step, crop, cursor, pencil, arrow, text, rectangle, ellipse, magnifier, blur, spotlight,
-         recognizeText, textCard, copyText, ruler, eyedropper, duplicate, bringToFront, sendToBack, trash, close, chevronUp, play, pause
+         recognizeText, textCard, copyText, ruler, eyedropper, duplicate, bringToFront, sendToBack, trash, close, chevronUp, play, pause,
+         undo, redo, plus, minus, area, window, screen, scrollingPage, sameArea, photo, timer, gif
 }
 
 struct Icon: View {
@@ -108,14 +109,19 @@ struct Icon: View {
             case .spotlight:
                 context.stroke(Path(roundedRect: CGRect(x: 2.5, y: 4, width: 15, height: 12), cornerRadius: 2), with: .foreground, style: style)
                 context.fill(Path(ellipseIn: CGRect(x: 6.5, y: 7, width: 7, height: 6)), with: .foreground)
-            case .recognizeText:
-                // Scan corners around two lines of text.
+            case .recognizeText, .area:
+                // Scan corners around two lines of text, or a plus.
                 var path = Path()
                 for (x, y, dx, dy) in [(3.0, 3.0, 1.0, 1.0), (17.0, 3.0, -1.0, 1.0), (17.0, 17.0, -1.0, -1.0), (3.0, 17.0, 1.0, -1.0)] {
                     path.addLines([CGPoint(x: x, y: y + dy * 3.5), CGPoint(x: x, y: y), CGPoint(x: x + dx * 3.5, y: y)])
                 }
-                path.addLines([CGPoint(x: 6.5, y: 8.25), CGPoint(x: 13.5, y: 8.25)])
-                path.addLines([CGPoint(x: 6.5, y: 11.75), CGPoint(x: 11.5, y: 11.75)])
+                if kind == .area {
+                    path.addLines([CGPoint(x: 10, y: 7.25), CGPoint(x: 10, y: 12.75)])
+                    path.addLines([CGPoint(x: 7.25, y: 10), CGPoint(x: 12.75, y: 10)])
+                } else {
+                    path.addLines([CGPoint(x: 6.5, y: 8.25), CGPoint(x: 13.5, y: 8.25)])
+                    path.addLines([CGPoint(x: 6.5, y: 11.75), CGPoint(x: 11.5, y: 11.75)])
+                }
                 context.stroke(path, with: .foreground, style: style)
             case .textCard:
                 // A small window with code lines.
@@ -211,6 +217,60 @@ struct Icon: View {
                 path.addLines([CGPoint(x: 7, y: 4.5), CGPoint(x: 7, y: 15.5)])
                 path.addLines([CGPoint(x: 13, y: 4.5), CGPoint(x: 13, y: 15.5)])
                 context.stroke(path, with: .foreground, style: style)
+            case .undo, .redo:
+                if kind == .redo { // the same arrow, mirrored
+                    context.translateBy(x: 20, y: 0)
+                    context.scaleBy(x: -1, y: 1)
+                }
+                var path = Path()
+                path.addLines([CGPoint(x: 7.5, y: 4), CGPoint(x: 3.5, y: 8), CGPoint(x: 7.5, y: 12)])
+                path.move(to: CGPoint(x: 3.5, y: 8))
+                path.addArc(center: CGPoint(x: 12, y: 12.25), radius: 4.25, startAngle: .degrees(-90), endAngle: .degrees(90), clockwise: false)
+                path.addLine(to: CGPoint(x: 8, y: 16.5))
+                context.stroke(path, with: .foreground, style: style)
+            case .plus, .minus:
+                var path = Path { $0.addLines([CGPoint(x: 4.5, y: 10), CGPoint(x: 15.5, y: 10)]) }
+                if kind == .plus { path.addLines([CGPoint(x: 10, y: 4.5), CGPoint(x: 10, y: 15.5)]) }
+                context.stroke(path, with: .foreground, style: style)
+            case .window:
+                var path = Path(roundedRect: CGRect(x: 2.5, y: 3.5, width: 15, height: 13), cornerRadius: 2.5)
+                path.addLines([CGPoint(x: 2.5, y: 7.5), CGPoint(x: 17.5, y: 7.5)])
+                context.stroke(path, with: .foreground, style: style)
+                for x in [5.1, 7.3] { context.fill(Path(ellipseIn: CGRect(x: x - 0.7, y: 4.8, width: 1.4, height: 1.4)), with: .foreground) }
+            case .screen:
+                var path = Path(roundedRect: CGRect(x: 2, y: 3, width: 16, height: 11), cornerRadius: 2)
+                path.addLines([CGPoint(x: 10, y: 14), CGPoint(x: 10, y: 17)])
+                path.addLines([CGPoint(x: 7, y: 17), CGPoint(x: 13, y: 17)])
+                context.stroke(path, with: .foreground, style: style)
+            case .scrollingPage:
+                // A page with an arrow down.
+                var path = Path(roundedRect: CGRect(x: 4.5, y: 2.5, width: 11, height: 15), cornerRadius: 2)
+                path.addLines([CGPoint(x: 10, y: 6), CGPoint(x: 10, y: 13.5)])
+                path.addLines([CGPoint(x: 7.25, y: 10.75), CGPoint(x: 10, y: 13.5), CGPoint(x: 12.75, y: 10.75)])
+                context.stroke(path, with: .foreground, style: style)
+            case .sameArea:
+                // An arrow going round.
+                var path = Path()
+                path.addArc(center: CGPoint(x: 10, y: 10.5), radius: 6, startAngle: .degrees(0), endAngle: .degrees(312), clockwise: false)
+                path.addLine(to: CGPoint(x: 16, y: 7.5))
+                path.addLines([CGPoint(x: 16.2, y: 3.6), CGPoint(x: 16.2, y: 7.7), CGPoint(x: 12.1, y: 7.7)])
+                context.stroke(path, with: .foreground, style: style)
+            case .photo:
+                // A camera.
+                var path = Path(roundedRect: CGRect(x: 2.5, y: 5, width: 15, height: 11), cornerRadius: 2.5)
+                path.addLines([CGPoint(x: 7, y: 5), CGPoint(x: 8, y: 3.25), CGPoint(x: 12, y: 3.25), CGPoint(x: 13, y: 5)])
+                path.addEllipse(in: CGRect(x: 7, y: 7.5, width: 6, height: 6))
+                context.stroke(path, with: .foreground, style: style)
+            case .timer:
+                // A stopwatch.
+                var path = Path(ellipseIn: CGRect(x: 3.5, y: 4.5, width: 13, height: 13))
+                path.addLines([CGPoint(x: 10, y: 7.5), CGPoint(x: 10, y: 11), CGPoint(x: 12.25, y: 12.5)])
+                path.addLines([CGPoint(x: 8, y: 2.25), CGPoint(x: 12, y: 2.25)])
+                context.stroke(path, with: .foreground, style: style)
+            case .gif:
+                // A frame that plays.
+                context.stroke(Path(roundedRect: CGRect(x: 2.5, y: 4, width: 15, height: 12), cornerRadius: 2.5), with: .foreground, style: style)
+                context.fill(Path { $0.addLines([CGPoint(x: 8.25, y: 7.25), CGPoint(x: 12.75, y: 10), CGPoint(x: 8.25, y: 12.75)]) }, with: .foreground)
             }
         }
         .frame(width: size, height: size)

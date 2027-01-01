@@ -1246,6 +1246,59 @@ struct SelfCheck {
             check(find(CanvasScrollView.self, in: layoutWindow.contentView!) != nil && layoutModel.selectionFrame != nil, "\(layout.rawValue) layout: canvas and selection bar")
             snapshot(layoutWindow.contentView!, "layout-\(layout.rawValue).png")
         }
+
+        // MARK: Guided (the loop leaves it on), at its smallest size
+        let panelActions = CaptureMode.allCases.flatMap(\.targets).map(\.action) + [.captureText, .reopen]
+        check(panelActions.count == CaptureAction.allCases.count && Set(panelActions) == Set(CaptureAction.allCases), "the capture panel offers every action once")
+        check(RedactStyle.allCases.allSatisfy { RedactStyle(erases: !$0.usesStrength, textOnly: $0.textOnly) == $0 }, "Guided's two Blur questions reach all four styles")
+        layoutWindow.setContentSize(NSSize(width: EditorLayout.guided.minWidth, height: EditorLayout.guided.minHeight))
+        func isEllipse() -> Bool { if case .ellipse? = layoutModel.annotations.first?.shape { true } else { false } }
+        layoutModel.select(marked.id)
+        layoutModel.setAreaShape(.ellipse)
+        let turned = isEllipse() && layoutModel.selection == marked.id && layoutModel.tool == .select && layoutModel.canUndo
+        layoutModel.undo()
+        check(turned && !isEllipse() && layoutModel.canRedo, "Shape turns a selected rectangle into an ellipse, as one undo step")
+        layoutModel.tool = .rectangle
+        layoutModel.selection = marked.id // as right after drawing it
+        layoutModel.setAreaShape(.ellipse)
+        check(isEllipse() && layoutModel.selection == marked.id && layoutModel.tool == .ellipse, "with the tool on, Shape changes what was just drawn and what comes next")
+        layoutModel.undo()
+        layoutModel.tool = .ruler
+        layoutModel.rulerAxes = .horizontal
+        layoutModel.tool = .select
+        check(layoutModel.rulerAxes == .both, "a Ruler direction picked in Guided ends with the tool")
+        check(editor.handle(key("g", kVK_ANSI_G, in: editorWindow)) && editor.model.tool == .backdrop
+              && editor.handle(key("i", kVK_ANSI_I, in: editorWindow)) && editor.model.tool == .insert, "G and I pick Backdrop and Insert in Guided")
+        layoutModel.tool = .backdrop
+        layoutModel.backdrop = Backdrop()
+        spin(0.4)
+        snapshot(layoutWindow.contentView!, "guided-backdrop-min.png")
+        let guidedCanvas = find(CanvasScrollView.self, in: layoutWindow.contentView!)!.documentView!
+        func press(_ type: NSEvent.EventType) -> NSEvent {
+            NSEvent.mouseEvent(with: type, location: guidedCanvas.convert(CGPoint(x: 4, y: 4), to: nil), modifierFlags: [], timestamp: 0,
+                               windowNumber: layoutWindow.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+        }
+        guidedCanvas.mouseDown(with: press(.leftMouseDown))
+        guidedCanvas.mouseUp(with: press(.leftMouseUp))
+        check(layoutModel.tool == .select && layoutModel.annotations.count == 1, "a press on the picture leaves Backdrop for Select and draws nothing")
+        layoutModel.backdrop = nil
+        layoutModel.tool = .insert
+        settings.editorLayout = .canvasFirst
+        editor.model.tool = .select
+        spin(0.4)
+        check(layoutModel.tool == .select && !editor.handle(key("g", kVK_ANSI_G, in: editorWindow)), "the other layouts don't get stuck on Guided's tools, or take their keys")
+        layoutWindow.setContentSize(NSSize(width: 1100, height: 720))
+        for mode in CaptureMode.allCases {
+            let panel = NSHostingView(rootView: CapturePanel(capture: { _ in }, history: history, mode: mode))
+            let panelWindow = NSWindow(contentRect: NSRect(origin: .zero, size: panel.fittingSize), styleMask: [.borderless], backing: .buffered, defer: false)
+            panelWindow.isReleasedWhenClosed = false
+            panelWindow.contentView = panel
+            panelWindow.orderFrontRegardless()
+            spin(0.4)
+            snapshot(panel, "capture-panel-\(mode).png")
+            panelWindow.close()
+        }
+
         check(HistoryStrip.height(for: history) == HistoryStrip.foldedHeight, "recent captures start folded into a slim bar")
         UserDefaults.standard.set(true, forKey: HistoryStrip.expandedKey)
         spin(0.4)

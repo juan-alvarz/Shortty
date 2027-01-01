@@ -4,7 +4,8 @@ import SwiftUI
 
 @Observable
 final class EditorModel {
-    enum Tool { case select, pencil, arrow, text, rectangle, ellipse, step, magnifier, blur, spotlight, recognizeText, textCard, copyText, crop, ruler }
+    enum Tool { case select, pencil, arrow, text, rectangle, ellipse, step, magnifier, blur, spotlight, recognizeText, textCard, copyText, crop, ruler,
+                     backdrop, insert } // these two only show their options (Guided)
 
     private(set) var image: CGImage
     /// False until the first capture/image is loaded (the window starts with a 1px placeholder).
@@ -27,7 +28,7 @@ final class EditorModel {
             if isPlaying { isPlaying = false }
             if tool != .select { selection = nil; group = [] }
             if tool != .crop { cropBox = nil }
-            if tool != .ruler { rulerPoint = nil; rulerPixels = nil }
+            if tool != .ruler { rulerPoint = nil; rulerPixels = nil; rulerAxes = .both }
         }
     }
     /// Crop tool: the box being adjusted, not applied yet (image px).
@@ -61,6 +62,8 @@ final class EditorModel {
     var backdrop: Backdrop?
     /// "Capture new area" in the insert menu; the window controller hides the editor, captures, and inserts.
     @ObservationIgnored var onInsertCapture: (() -> Void)?
+    /// New Capture (Guided): the window controller closes the editor and captures.
+    @ObservationIgnored var onNewCapture: ((CaptureAction) -> Void)?
     /// Pin to screen: the window controller floats the finished picture and closes the editor.
     @ObservationIgnored var onPin: ((CGImage) -> Void)?
     /// Text Card and Copy Text: the area being dragged over (image px), shown until the mouse goes up.
@@ -91,8 +94,10 @@ final class EditorModel {
     /// Called after copy/save with what to tell the user, so the window can close and say it.
     var onFinish: ((_ notice: String) -> Void)?
 
-    @ObservationIgnored private var undoStack: [SavedEdits] = []
-    @ObservationIgnored private var redoStack: [SavedEdits] = []
+    private var undoStack: [SavedEdits] = []
+    private var redoStack: [SavedEdits] = []
+    var canUndo: Bool { !undoStack.isEmpty }
+    var canRedo: Bool { !redoStack.isEmpty }
     /// The edits from before a live drag (a slider, a trim handle); set while one is in progress.
     @ObservationIgnored private var editsBeforeLiveChange: SavedEdits?
     var isLiveChanging: Bool { editsBeforeLiveChange != nil }
@@ -233,7 +238,7 @@ final class EditorModel {
     var showsArrowStyles: Bool { optionsTool == .arrow }
     var showsTextStyles: Bool { optionsTool == .text }
     /// Crop, the text tools and Ruler have buttons or a hint instead; erase has nothing to adjust.
-    var showsWidthSlider: Bool { ![.crop, .recognizeText, .textCard, .copyText, .ruler].contains(optionsTool) && (optionsTool != .blur || redactStyle.usesStrength) }
+    var showsWidthSlider: Bool { ![.crop, .recognizeText, .textCard, .copyText, .ruler, .backdrop, .insert].contains(optionsTool) && (optionsTool != .blur || redactStyle.usesStrength) }
     var currentWidthRange: ClosedRange<CGFloat> {
         switch optionsTool {
         case .text: 12...120
@@ -272,11 +277,19 @@ final class EditorModel {
         refreshTextBoxes(annotations[i].id)
     }
 
-    /// Rectangle/ellipse for the spotlight or magnifier, whichever the panel is showing.
+    /// Rectangle/ellipse for the spotlight, the magnifier or the outline, whichever the panel is showing.
     func setAreaShape(_ shape: AreaShape) {
-        if optionsTool == .spotlight { spotlightShape = shape } else { magnifierShape = shape }
+        switch optionsTool {
+        case .spotlight: spotlightShape = shape
+        case .magnifier: magnifierShape = shape
+        default:
+            let selected = selection
+            if tool != .select { tool = shape == .rectangle ? .rectangle : .ellipse } // deselects
+            selection = selected
+        }
         guard let i = selectedIndex else { return }
         switch annotations[i].shape {
+        case .rectangle(let rect), .ellipse(let rect): edit { $0[i].shape = shape == .rectangle ? .rectangle(rect) : .ellipse(rect) }
         case .spotlight(let rect, _): edit { $0[i].shape = .spotlight(rect: rect, shape: shape) }
         case .magnifier(let source, let target, _): edit { $0[i].shape = .magnifier(source: source, target: target, shape: shape) }
         default: break

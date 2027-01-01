@@ -2,6 +2,12 @@
 
 Newest first. An issue is fixed only once it has been checked in the installed app.
 
+## 2026-12-31 · Guided layout — new, not yet used by hand in the installed app
+- **Checked:** the self-check, and a copy of the app with its own bundle id, driven from inside: the icon opens and closes the panel,
+  Area starts selecting, Esc ends it, New Capture closes the editor and Esc brings it back, Settings opens from the panel,
+  changing the layout swaps the icon, and an icon taken off the menu bar comes back.
+- **Not checked:** what a capture taken from the panel shows (that Front window gets the app you were in, above all), and a real ⌘-drag of the icon.
+
 ## 2026-12-29 · Private Info, GIF trim and Export at 1× — new, not yet used by hand in the installed app
 - **Checked:** the self-check (synthetic drags and made-up secrets), and searches of pictures up to 5120×2880 and 1600×20000:
   every secret of 13 px or more was covered whole; at 11 px, 4 of 29 were missed. A 5K picture takes about 4 s, a

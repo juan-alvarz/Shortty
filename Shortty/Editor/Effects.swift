@@ -39,6 +39,11 @@ enum RedactStyle: String, CaseIterable, Codable {
     var textOnly: Bool { self == .blurText || self == .eraseText }
     /// Blur has a strength (block size); erase doesn't.
     var usesStrength: Bool { self == .blur || self == .blurText }
+
+    /// The same choice asked as two questions (Guided).
+    init(erases: Bool, textOnly: Bool) {
+        self = erases ? (textOnly ? .eraseText : .erase) : (textOnly ? .blurText : .blur)
+    }
 }
 
 enum Magnifier {
