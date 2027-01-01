@@ -62,7 +62,7 @@ extension EditorLayout {
     var minWidth: CGFloat {
         switch self {
         case .classic: 990
-        case .twoRows: 920
+        case .twoRows: 1000
         case .sidebars: 760
         case .canvasFirst: 680
         }
@@ -152,11 +152,21 @@ private struct Stats: View {
     @Bindable var model: EditorModel
 
     var body: some View {
-        Stat(value: model.pixelSize, label: "Image size")
+        SizeStat(model: model)
         ChromeDivider()
         Stat(value: "\(Int((model.displayedZoom * 100).rounded()))%", label: "Zoom", tooltip: "Fit to window", shortcut: "⌘0") {
             model.zoomToFit()
         }
+    }
+}
+
+/// The size of what Copy, Save and drags hand over. A click on a Retina capture's switches between full size and 1×.
+private struct SizeStat: View {
+    @Bindable var model: EditorModel
+
+    var body: some View {
+        Stat(value: model.pixelSize, label: model.exportsAt1x ? "Export at 1×" : "Image size",
+             tooltip: model.exportsAt1x ? "Export at full size" : "Export at 1×", action: model.isRetina ? { AppSettings.shared.exportsAt1x.toggle() } : nil)
     }
 }
 
@@ -225,7 +235,7 @@ private struct SlimBar: View {
     var body: some View {
         HStack(spacing: 8) {
             AppMark()
-            Text(model.pixelSize).font(.system(size: 12, weight: .semibold).monospacedDigit()).foregroundStyle(Theme.chromeText)
+            SizeStat(model: model)
             Spacer()
             Stat(value: "\(Int((model.displayedZoom * 100).rounded()))%", label: "Zoom", tooltip: "Fit to window", shortcut: "⌘0") {
                 model.zoomToFit()
@@ -380,22 +390,26 @@ private struct SelectionBar: View {
 
 // MARK: - Playback bar
 
-/// Under the picture while a GIF recording is open, in every layout: play or pause (Space), and a slider to stop on
-/// any frame. What's drawn stays on every frame.
+/// Under the picture while a GIF recording is open, in every layout: play or pause (Space), a slider to stop on any
+/// frame, and a handle at each end to cut it there. What's drawn stays on every frame.
 struct PlaybackBar: View {
     static let height: CGFloat = 36
+    fileprivate static let thumb = CGSize(width: 6, height: 14)
 
     @Bindable var model: EditorModel
 
     var body: some View {
+        let kept = model.keptFrames
         HStack(spacing: 10) {
             ToolButton(icon: model.isPlaying ? .pause : .play, tooltip: model.isPlaying ? "Pause" : "Play", shortcut: "Space") { model.isPlaying.toggle() }
-            TrackSlider(value: Binding(get: { CGFloat(model.frame) }, set: { model.showFrame(Int($0)) }), range: 0...CGFloat(model.frameCount - 1),
-                        thumb: CGSize(width: 6, height: 14), track: Capsule().fill(.white.opacity(0.22)).frame(height: 4)) { began in
+            TrackSlider(value: Binding(get: { CGFloat(model.frame) }, set: { model.showFrame(Int($0).clamped(to: kept)) }), range: 0...CGFloat(model.frameCount - 1),
+                        thumb: Self.thumb, track: Capsule().fill(.white.opacity(0.22)).frame(height: 4)) { began in
                 if began { model.isPlaying = false }
             }
+            .padding(.horizontal, TrimHandles.width)
+            .overlay { TrimHandles(model: model) }
             .frame(height: 22)
-            Text(String(format: "%.1f / %.1f s", Double(model.frame) / Double(GIF.framesPerSecond), Double(model.frameCount) / Double(GIF.framesPerSecond)))
+            Text(String(format: "%.1f / %.1f s", Double(model.frame - kept.lowerBound) / Double(GIF.framesPerSecond), Double(kept.count) / Double(GIF.framesPerSecond)))
                 .font(.system(size: 11, weight: .medium).monospacedDigit())
                 .foregroundStyle(Theme.chromeText)
         }
@@ -404,6 +418,54 @@ struct PlaybackBar: View {
         .background(Theme.chrome)
         .overlay(alignment: .top) { Rectangle().fill(.white.opacity(0.07)).frame(height: 1) }
         .environment(\.tooltipEdge, .top)
+    }
+}
+
+/// A frame around the part of the recording that's kept: drag either side to cut it there. They sit outside the
+/// slider's thumb, so it can still be grabbed on the first and last frame.
+private struct TrimHandles: View {
+    static let width: CGFloat = 10
+
+    @Bindable var model: EditorModel
+    /// Where the handle being dragged started; nil when none is.
+    @State private var draggedFrom: Int?
+
+    var body: some View {
+        GeometryReader { geo in
+            let perFrame = (geo.size.width - 2 * Self.width - PlaybackBar.thumb.width) / CGFloat(model.frameCount - 1)
+            let kept = model.keptFrames
+            let start = CGFloat(kept.lowerBound) * perFrame
+            let end = Self.width + PlaybackBar.thumb.width + CGFloat(kept.upperBound) * perFrame
+            RoundedRectangle(cornerRadius: 4)
+                .strokeBorder(color, lineWidth: 1.5)
+                .frame(width: end + Self.width - start)
+                .offset(x: start)
+                .allowsHitTesting(false)
+            handle(at: start, frame: kept.lowerBound, perFrame: perFrame) { model.trim(first: $0) }.help("Drag to cut the start")
+            handle(at: end, frame: kept.upperBound, perFrame: perFrame) { model.trim(last: $0) }.help("Drag to cut the end")
+        }
+    }
+
+    private var color: Color { model.trim == nil ? Color(white: 0.45) : Theme.accent }
+
+    private func handle(at x: CGFloat, frame: Int, perFrame: CGFloat, trim: @escaping (Int) -> Void) -> some View {
+        RoundedRectangle(cornerRadius: 4)
+            .fill(color)
+            .overlay(Capsule().fill(Theme.chrome).frame(width: 1.5, height: 8))
+            .frame(width: Self.width)
+            .contentShape(Rectangle())
+            .offset(x: x)
+            .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .global).onChanged { drag in // global: the handle moves along
+                if draggedFrom == nil {
+                    draggedFrom = frame
+                    model.isPlaying = false
+                    model.liveChange(true) // one undo step per drag
+                }
+                trim((draggedFrom ?? frame) + Int((drag.translation.width / perFrame).rounded()))
+            }.onEnded { _ in
+                draggedFrom = nil
+                model.liveChange(false)
+            })
     }
 }
 
@@ -436,17 +498,20 @@ struct HistoryStrip: View {
     }
 
     /// The files a drag hands over: each capture as its thumbnail shows it, edits drawn in (a temporary PNG, or GIF
-    /// with them on every frame), or the capture's own file when it has no edits.
+    /// with them on every frame), or the capture's own file when there's nothing to change.
     static func exported(_ captures: [URL]) -> [URL] {
         let folder = ImageExport.temporaryFolder
         try? FileManager.default.removeItem(at: folder) // the previous drag's files
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         return captures.map { capture in
-            guard let edits = CaptureHistory.loadEdits(for: capture) else { return capture }
-            let file = folder.appendingPathComponent("shortty-\(capture.lastPathComponent)")
+            let saved = CaptureHistory.loadEdits(for: capture), at1x = capture.isRetina && AppSettings.shared.exportsAt1x
+            guard saved != nil || at1x else { return capture }
+            let edits = saved ?? SavedEdits(), name = capture.lastPathComponent
+            let file = folder.appendingPathComponent("shortty-\(at1x ? name.replacingOccurrences(of: "@2x", with: "") : name)")
             if capture.pathExtension == "gif" { return (try? ImageExport.writeGIF(capture, edits: edits, to: file)) != nil ? file : capture }
             guard let image = CGImage.load(from: capture) else { return capture }
-            return (try? ImageExport.writePNG(image.rendering(edits.annotations, crop: edits.crop), to: file)) != nil ? file : capture
+            let picture = ImageExport.sized(image.rendering(edits.annotations, crop: edits.crop), retina: capture.isRetina)
+            return (try? ImageExport.writePNG(picture, to: file)) != nil ? file : capture
         }
     }
 
@@ -880,6 +945,8 @@ private struct ToolOptions: View {
                 Segments(items: RedactStyle.allCases, selected: model.redactStyle) { style in
                     Text(style.title).font(.system(size: 11, weight: .medium)).padding(.horizontal, 7)
                 } action: { model.setRedactStyle($0) }
+                PanelButton(title: model.privateSearch == nil ? "Private Info" : "Looking…") { model.hidePrivateInfo() }
+                    .help("Find emails, phone numbers, card numbers and API keys in the picture, and hide them")
             case .spotlight, .magnifier:
                 Segments(items: AreaShape.allCases, selected: model.optionsTool == .spotlight ? model.spotlightShape : model.magnifierShape) { shape in
                     Icon(kind: shape.icon, size: 16).frame(width: 26)

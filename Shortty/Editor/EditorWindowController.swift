@@ -51,7 +51,7 @@ final class EditorWindowController: NSWindowController {
         model.onInsertCapture = { [weak self] in self?.captureAndInsert() }
         model.onTextCard = { [weak self] area in self?.makeTextCard(from: area) }
         model.onPin = { [weak self] image in
-            PinWindow.pin(image, near: self?.window?.frame)
+            PinWindow.pin(image, retina: self?.model.isRetina == true, near: self?.window?.frame)
             self?.close()
         }
         _ = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak self] event in // lives as long as the app
@@ -107,7 +107,7 @@ final class EditorWindowController: NSWindowController {
             }
             model.toast = nil
             guard window.isVisible, let card = await TextCardPanel.edit(found, over: window) else { return } // closed while reading
-            CaptureHistory.shared.store(card)
+            CaptureHistory.shared.store(card, retina: true) // drawn at two pixels per point
             show(card, file: CaptureHistory.shared.latest)
             model.tool = .select
         }

@@ -23,6 +23,7 @@ Capture, mark up and share in seconds, in the spirit of [Shottr](https://shottr.
 - **Every kind of capture.** Region, window, screen, scrolling pages, delayed shots, short GIF recordings, or just the text and QR codes in an area, straight to the clipboard.
 - **An editor where nothing gets flattened.** Arrows, text callouts, shapes, numbered steps, magnifier, blur and spotlight. Select anything later to move, resize or recolor it.
 - **Text Card.** Drag over code, a terminal or a chat, and it's redrawn as a clean window-like card with every word in its original color, so syntax highlighting survives. Tune the background, size and title bar, fix a word, then share it.
+- **Private Info.** One click blurs the emails, phone numbers, card numbers and API keys in a screenshot, before you share it.
 - **Copy Text.** Drag over part of a screenshot and its text is on the clipboard, with paragraphs apart and bulleted lists as `- item`.
 - **Pick up where you left off.** The last 20 captures keep their edits, even after a relaunch.
 - **Private.** No account, no tracking. Text is recognized on-device with Apple's Vision and Live Text; nothing leaves your Mac.
@@ -100,7 +101,7 @@ During a countdown the seconds show next to the menu bar icon, and the menu has 
 in Settings → Shortcuts. The seconds left show next to the menu bar icon, and a dashed outline marks the area. To end
 sooner, choose Stop Recording in the menu or press the same shortcut again; what was recorded so far is kept. The GIF
 has 10 frames a second at the size you see on screen, with the pointer and without sound. Long or large recordings come
-out smaller, so the file stays reasonable. From there it's a capture like any other: it opens in the editor (or on the
+out smaller, so the file stays reasonable. The start and the end can be cut in the editor. From there it's a capture like any other: it opens in the editor (or on the
 card, or nowhere, as Settings → After a capture says), it's in the recent captures, and Copy and Save hand over a GIF.
 Copy puts it on the clipboard as a file, so pasting keeps the animation; Save writes `shortty-<timestamp>-recording.gif`.
 
@@ -120,7 +121,7 @@ editor and say where the picture went.
 | Rectangle, Ellipse | Outlines. Shift makes a square or a circle. |
 | Numbered steps | Click to drop 1, 2, 3… badges; each points from its corner; drag to aim it. Deleting one renumbers the rest. |
 | Magnifier | Drag over a small area and a 2× copy appears beside it, joined by a line. |
-| Blur | Blur or Erase the area, or only the text found in it (Blur Text, Erase Text). |
+| Blur | Blur or Erase the area, or only the text found in it (Blur Text, Erase Text). **Private Info** looks through the whole screenshot for emails, phone numbers, card numbers and API keys and hides each one (erased, if Erase or Erase Text is picked). Undo brings them all back; select one and delete it if it was a wrong guess. Always look the picture over before you share it: it can miss some, and it doesn't look for names, addresses or passwords, or inside pictures you inserted. |
 | Spotlight | Dims everything except the area and outlines it. Arrows and text on top stay bright. |
 | Recognize Text | macOS Live Text over the screenshot: select exactly the words you want and copy them. |
 | Text Card | Drag over text (code, a terminal, a chat) and it's redrawn as a clean window-like card, each word in the color it had, so syntax highlighting survives. Before it opens as a new capture, tune the background, text color, size and title bar, fix a word, or select some text and recolor it. |
@@ -139,9 +140,14 @@ Also in the editor:
   Something misbehaves? **Report** records what happens in the editor until you stop it, with the last 100 clicks and key presses before
   (key codes, never text), and shows the saved text file. It stays on your Mac.
 - **GIF recordings**: a bar under the picture plays or pauses the recording (Space), and its slider stops on any frame.
+  Drag the handle at either end to cut the start or the end; the picture shows the first or last frame kept. Nothing is
+  thrown away: undo, or drag the handle back. Private Info looks at the frame shown only.
   Draw on it with any tool. What you draw, the crop and the backdrop are on every frame of the GIF that Copy, Save and
   drags hand over; nothing can appear partway through or follow something that moves. Pin to screen, Text Card,
   Copy Text and Recognize Text work on the frame shown. In the recent captures a recording has a GIF badge.
+- **Export at 1×**: click the picture's size in the editor to copy, save and drag out a Retina capture at half the width and
+  height, a smaller file. Click again for full size. It stays that way for the next captures (also in Settings).
+  Captures from a 1× screen, GIFs and pictures you open from Finder keep their size.
 - **Drag and drop**: drag the handle next to Save into any app or a website's upload box. Nothing piles up in Downloads.
 - **Pin to screen**: float the finished picture above every window. Scroll or pinch to resize, Esc to close.
 - **Insert pictures**: paste, pick files, capture a new area, or drop image files onto the canvas.
@@ -219,6 +225,7 @@ lists every action with what it does. The lazy shot delay (1–30 s, default 3) 
 | Show the pointer in screenshots | Draws the mouse pointer into area, screen and active-window captures, where it was when you pressed the shortcut (or when a lazy shot fires). Off by default. Window-by-click, scrolling capture and Capture Text leave it out. |
 | Selection color | The outline while selecting an area or counting down. Follows your Mac's accent color until you pick another. |
 | Save folder | Where Save writes. Downloads unless you pick another. |
+| Export at 1× | Copy, Save and drags hand over Retina captures at half the width and height, also right after a capture and from the card or a pinned picture. Off by default. |
 | After a capture | What to show: the editor, a quick card in the corner of the screen with Copy, Save, Pin and Edit (drag its picture into any app, or click it to edit; it goes away on its own), or nothing but a short notice. Copy and Save also put the capture on the clipboard and in your save folder right away. Out of the box: editor + Copy. |
 | Show recent captures | The bar of recent captures in the editor. Keep sets how many (1–50, default 20); lowering it trims the oldest with the next capture. Delete All removes them from `~/Library/Caches/com.shortty.Shortty/History`. |
 

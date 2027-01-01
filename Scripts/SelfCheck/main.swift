@@ -536,6 +536,55 @@ struct SelfCheck {
         check(pixel(wiped, 130, 285) == pixel(wiped, 290, 312) && pixel(wiped, 130, 285) != pixel(image, 130, 286), "Erase fills the area with one surrounding color")
         model.setRedactStyle(.blur)
 
+        // MARK: Blur Private Info
+        // Made up, and the keys are put together here so nobody takes this file for a leak.
+        let fakeKey = "Ab3dEf6hIj9kLmN0pQrS7tUv"
+        for (line, secret) in [("Contact ana.lopez@example.com for help", "ana.lopez@example.com"), ("ana.lopez@exam… 2h ago", "ana.lopez@exam…"),
+                               ("Call +1 (415) 555-0132 today", "+1 (415) 555-0132"), ("Card 4242 4242 4242 4242 exp 12/29", "4242 4242 4242 4242"),
+                               ("3782 822463 10005", "3782 822463 10005"), ("OPENAI_API_KEY=sk-proj-" + fakeKey, "sk-proj-" + fakeKey),
+                               ("token gh" + "p_" + fakeKey, "gh" + "p_" + fakeKey), ("id " + fakeKey, fakeKey), ("\"apiKey\": \"a1b2-c3d4-e5f6-7890\",", "a1b2-c3d4-e5f6-7890")] {
+            let found = PrivateInfo.ranges(in: line).map { String(line[$0]) }
+            check(found == [secret], "private info: finds just \(secret.prefix(12))… (\(found.count))")
+        }
+        let harmless = ["Order 20261229 total $1,234.56", "v1.4.1 (15)", "2026-12-29 11:40:17", "192.168.1.100", "react@18.2.0", "@juan-alvarz merged", "key: String, value: Int",
+                        "https://github.com/juan-alvarz/Shortty/pull/12", "let token = nextToken(in: buffer)", "kCGImageSourceThumbnailMaxPixelSize", "3024×1964px"]
+        check(harmless.allSatisfy { PrivateInfo.ranges(in: $0).isEmpty }, "private info: leaves dates, versions, prices, links and code alone \(harmless.filter { !PrivateInfo.ranges(in: $0).isEmpty })")
+        // Wider and taller than Vision reads at once, with small text and secrets where the tiles meet.
+        let privateShot = bitmap(2600, 2300, .white)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: privateShot, flipped: false)
+        let secrets: [(at: CGPoint, size: CGFloat, text: String)] = [(CGPoint(x: 60, y: 80), 26, "ana@example.com"), (CGPoint(x: 1900, y: 950), 26, "sk-proj-" + fakeKey),
+                                                                     (CGPoint(x: 950, y: 890), 13, "415-555-0132"), (CGPoint(x: 2300, y: 2200), 13, "leo@example.com")]
+        for secret in secrets + [(CGPoint(x: 60, y: 400), 26, "Nothing private here")] {
+            (secret.text as NSString).draw(at: CGPoint(x: secret.at.x, y: 2300 - secret.at.y), withAttributes: [.font: NSFont.systemFont(ofSize: secret.size), .foregroundColor: NSColor.black])
+        }
+        NSGraphicsContext.restoreGraphicsState()
+        let privateModel = EditorModel(image: privateShot.makeImage()!)
+        privateModel.tool = .blur
+        func findPrivateInfo() { privateModel.hidePrivateInfo(); for _ in 0..<300 where privateModel.privateSearch != nil { spin(0.1) } }
+        findPrivateInfo()
+        // The text's own box: its bottom is at `at`, in top-left coordinates.
+        let covered = secrets.filter { secret in
+            let size = (secret.text as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: secret.size)])
+            return privateModel.annotations.contains { $0.bounds.contains(CGPoint(x: secret.at.x + 3, y: secret.at.y - size.height / 2))
+                && $0.bounds.contains(CGPoint(x: secret.at.x + size.width - 3, y: secret.at.y - size.height / 2)) }
+        }
+        check(covered.count == 4 && privateModel.annotations.count == 4 && privateModel.toast == "Blurred 4 private details. Check for any it missed",
+              "Private Info blurs each one once and whole, also in a big picture (\(covered.map(\.text)), \(privateModel.toast ?? "no toast"))")
+        check(TextRecognition.privateBoxes(in: privateModel.rendered).isEmpty, "what it blurred can't be read any more")
+        findPrivateInfo()
+        check(privateModel.annotations.count == 4 && privateModel.toast == "No emails, phones, cards or keys found", "pressed again it finds nothing new")
+        privateModel.undo()
+        check(privateModel.annotations.isEmpty, "one undo brings them all back")
+        privateModel.setRedactStyle(.eraseText)
+        findPrivateInfo()
+        check(privateModel.annotations.allSatisfy { if case .redact(_, .erase, _) = $0.shape { true } else { false } } && privateModel.annotations.count == 4, "with Erase picked it erases them")
+        privateModel.undo()
+        privateModel.hidePrivateInfo()
+        privateModel.load(image)
+        spin(3)
+        check(privateModel.annotations.isEmpty && privateModel.privateSearch == nil, "opening another capture while it looks leaves that one alone")
+
         // MARK: Spotlight
         model.select(nil)
         model.tool = .spotlight
@@ -1524,6 +1573,66 @@ struct SelfCheck {
         check(advances(), "it plays on once the editor shows again")
         editorWindow.standardWindowButton(.closeButton)!.performClick(nil)
         check(!editorWindow.isVisible && !editor.model.isPlaying && !advances(), "the red button stops the GIF")
+        // Trim: 20 frames, each a lighter gray, so a frame says which one it is
+        let trimFile = FileManager.default.temporaryDirectory.appendingPathComponent("shortty-selfcheck-\(UUID().uuidString).gif")
+        try! GIF.write((0..<20).map { bitmap(200, 120, CGColor(srgbRed: CGFloat($0) * 0.05, green: CGFloat($0) * 0.05, blue: CGFloat($0) * 0.05, alpha: 1)).makeImage()! }, to: trimFile)
+        gifHistory.keep(trimFile)
+        let trimCapture = gifHistory.latest!
+        func shade(_ image: CGImage) -> Int { Int((Double(pixel(image, 100, 60)[0]) / 255 / 0.05).rounded()) }
+        let trimModel = EditorModel(image: image)
+        trimModel.load(CGImage.load(from: trimCapture)!, from: trimCapture)
+        trimModel.tool = .select
+        gifWindow.contentView = NSHostingView(rootView: EditorView(model: trimModel, history: gifHistory))
+        gifWindow.setFrameOrigin(.zero)
+        gifWindow.orderFrontRegardless()
+        spin(0.5)
+        // The bar: 12 pt in, a 28 pt button, 10 pt, then the handles' row, 10 pt before the time.
+        let barY = HistoryStrip.height(for: gifHistory) + PlaybackBar.height / 2
+        func dragBar(_ from: CGFloat, _ to: CGFloat) {
+            for (type, x) in [(NSEvent.EventType.leftMouseDown, from), (.leftMouseDragged, (from + to) / 2), (.leftMouseDragged, to), (.leftMouseUp, to)] {
+                let event = NSEvent.mouseEvent(with: type, location: CGPoint(x: x, y: barY), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                               windowNumber: gifWindow.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+                let host = gifWindow.contentView! // straight to the view: a window without the keyboard keeps SwiftUI's drags from starting
+                switch type {
+                case .leftMouseDown: host.mouseDown(with: event)
+                case .leftMouseUp: host.mouseUp(with: event)
+                default: host.mouseDragged(with: event)
+                }
+                spin(0.05)
+            }
+        }
+        dragBar(55, 255)
+        let cutAt = trimModel.keptFrames.lowerBound
+        check((3...7).contains(cutAt) && trimModel.keptFrames.upperBound == 19 && trimModel.frame == cutAt && shade(trimModel.image) == cutAt,
+              "dragging the left handle cuts the start and shows the first frame kept (\(trimModel.keptFrames))")
+        trimModel.undo()
+        check(trimModel.trim == nil, "one undo brings the start back")
+        trimModel.trim(first: 4)
+        trimModel.trim(last: 8)
+        check(trimModel.keptFrames == 4...8 && shade(trimModel.image) == 8, "the end is cut the same way")
+        spin(0.4)
+        snapshot(gifWindow.contentView!, "gif-trimmed.png")
+        gifWindow.orderOut(nil)
+        trimModel.trim(first: 30)
+        check(trimModel.keptFrames == 8...8, "at least one frame stays")
+        trimModel.trim(first: 4)
+        var played: Set<Int> = []
+        trimModel.isPlaying = true
+        for _ in 0..<40 { spin(0.03); played.insert(trimModel.frame) }
+        trimModel.isPlaying = false
+        check(played.isSubset(of: 4...8) && played.contains(4) && played.contains(8), "only the kept part plays (\(played.sorted()))")
+        trimModel.saveEdits()
+        let trimmed = frames(of: try! trimModel.temporaryFile())
+        check(trimmed.map(shade) == [4, 5, 6, 7, 8], "Copy, Save and drags hand over only the kept part (\(trimmed.map(shade)))")
+        check(frames(of: HistoryStrip.exported([trimCapture])[0]).count == 5, "so does a drag out of the recent captures")
+        trimModel.load(gifFirst, from: gifCapture)
+        check(trimModel.keptFrames == 0...2, "another recording isn't cut")
+        trimModel.load(CGImage.load(from: trimCapture)!, from: trimCapture)
+        check(trimModel.keptFrames == 4...8 && trimModel.frame == 4 && shade(trimModel.image) == 4 && frames(of: trimCapture).count == 20,
+              "the cut comes back with the capture, which keeps every frame")
+        trimModel.isPlaying = false
+        let oldEdits = try? JSONDecoder().decode(SavedEdits.self, from: Data(#"{"annotations":[]}"#.utf8))
+        check(oldEdits?.isEmpty == true, "edits saved before trimming still open")
         try? FileManager.default.removeItem(at: gifFolder)
         // MARK: Pointer in screenshots
         check(!settings.showsCursor && ScreenCapture.Pointer.now() == nil, "screenshots leave the pointer out by default")
@@ -1536,6 +1645,58 @@ struct SelfCheck {
               "an area capture gets the pointer drawn at its tip, at the capture's scale")
         settings.showsCursor = false
         UserDefaults.standard.removeObject(forKey: "showsCursor")
+        // MARK: Export at 1×
+        let sizeFolder = FileManager.default.temporaryDirectory.appendingPathComponent("shortty-selfcheck-1x-\(UUID().uuidString)")
+        let sizeHistory = CaptureHistory(folder: sizeFolder)
+        check(image.isRetina(of: CGRect(x: 0, y: 0, width: 500, height: 320)) && !image.isRetina(of: image.bounds), "a capture with two pixels per point is Retina")
+        sizeHistory.store(image)
+        sizeHistory.store(image, retina: true)
+        let retinaCapture = sizeHistory.items[0], plainCapture = sizeHistory.items[1]
+        check(retinaCapture.isRetina && !plainCapture.isRetina && CaptureHistory(folder: sizeFolder).items == sizeHistory.items
+              && CaptureHistory.date(of: retinaCapture) != nil, "the history remembers which captures are Retina, also after a relaunch")
+        let sizeModel = EditorModel(image: image)
+        sizeModel.load(image, from: retinaCapture)
+        sizeModel.annotations = [gifMark]
+        func handedOver() -> CGImage { CGImage.load(from: try! sizeModel.temporaryFile())! }
+        func draggedOut(_ capture: URL) -> CGImage { CGImage.load(from: HistoryStrip.exported([capture])[0])! }
+        check(!settings.exportsAt1x && handedOver().width == 1000 && sizeModel.pixelSize == "1000×640px" && HistoryStrip.exported([plainCapture]) == [plainCapture],
+              "captures are handed over at full size out of the box")
+        settings.exportsAt1x = true
+        let halved = handedOver()
+        check(UserDefaults.standard.bool(forKey: "exportsAt1x") && halved.width == 500 && halved.height == 320 && sizeModel.pixelSize == "500×320px"
+              && same(pixel(halved, 100, 150), Theme.accent, 12) && same(pixel(halved, 20, 20), pixel(image, 40, 40)),
+              "Export at 1× halves a Retina capture, drawings included, and the editor shows that size")
+        check(sizeModel.rendered.width == 1000, "Pin and Text Card keep every pixel")
+        sizeModel.saveEdits()
+        check(draggedOut(retinaCapture).width == 500 && !HistoryStrip.exported([retinaCapture])[0].lastPathComponent.contains("@2x") && draggedOut(plainCapture).width == 1000,
+              "drags out of the recent captures follow it; a 1× screen's captures stay as they are")
+        settings.afterCapture = .nothing
+        for (capture, width) in [(retinaCapture, 500), (plainCapture, 1000)] {
+            CaptureController.deliver(image, file: capture, pasteboard: gifBoard)
+            check(NSImage(pasteboard: gifBoard)?.cgImage(forProposedRect: nil, context: nil, hints: nil)?.width == width, "so does the copy right after a capture (\(width) px)")
+        }
+        settings.afterCapture = .editor
+        NSApp.windows.filter { $0 is OverlayPanel && $0.isVisible }.forEach { $0.orderOut(nil) }
+        // The four layouts at their narrowest, with Blur's options, the widest ones
+        let sizeWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 990, height: 620), styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
+        sizeWindow.appearance = NSAppearance(named: .darkAqua)
+        sizeWindow.titlebarAppearsTransparent = true
+        sizeWindow.contentView = NSHostingView(rootView: EditorView(model: sizeModel, history: sizeHistory))
+        sizeWindow.orderFrontRegardless()
+        sizeModel.tool = .blur
+        sizeModel.setRedactStyle(.blur)
+        for layout in EditorLayout.allCases {
+            settings.editorLayout = layout
+            sizeWindow.setContentSize(NSSize(width: layout.minWidth, height: 620))
+            spin(0.5)
+            check(near(sizeWindow.contentView!.fittingSize.width, layout.minWidth, 1), "\(layout.rawValue) layout: Blur's options fit the narrowest window (\(sizeWindow.contentView!.fittingSize.width))")
+            snapshot(sizeWindow.contentView!, "blur-options-\(layout.rawValue).png")
+        }
+        sizeWindow.close()
+        settings.editorLayout = .classic
+        settings.exportsAt1x = false
+        ["editorLayout", "exportsAt1x", "afterCapture"].forEach(UserDefaults.standard.removeObject(forKey:))
+        try? FileManager.default.removeItem(at: sizeFolder)
         // MARK: Selection color
         check(settings.selectionColorHex == nil && Color(nsColor: settings.selectionColor).hex == Color(nsColor: .controlAccentColor).hex,
               "the selection overlay follows the Mac's accent color out of the box")

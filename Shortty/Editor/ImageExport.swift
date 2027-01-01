@@ -8,6 +8,11 @@ enum ImageExport {
     /// "Saved to ~/Downloads/shortty-….png"
     static func savedNotice(_ url: URL) -> String { "Saved to " + (url.path as NSString).abbreviatingWithTildeInPath }
 
+    /// `image` as it's handed over: half the width and height for a Retina capture, when Export at 1× is on.
+    static func sized(_ image: CGImage, retina: Bool) -> CGImage {
+        retina && AppSettings.shared.exportsAt1x ? image.scaled(by: 0.5) : image
+    }
+
     static func copy(_ image: CGImage, to pasteboard: NSPasteboard = .general) {
         pasteboard.clearContents()
         pasteboard.writeObjects([NSImage(cgImage: image, size: .zero)])
@@ -39,13 +44,13 @@ enum ImageExport {
 
     // MARK: GIF recordings (a capture whose file is a .gif)
 
-    /// Writes the GIF at `file` to `url` with the edits drawn on every frame; a plain copy when there's nothing to draw.
+    /// Writes the GIF at `file` to `url`: the frames kept, with the edits drawn on every one. A plain copy when there are no edits.
     /// shortcut: every frame is drawn on the main thread, a few seconds for a long clip. Move it off, with a notice, if that hurts.
     static func writeGIF(_ file: URL, edits: SavedEdits = SavedEdits(), backdrop: Backdrop? = nil, to url: URL) throws {
         try? FileManager.default.removeItem(at: url)
-        if edits.annotations.isEmpty, edits.crop == nil, backdrop == nil { return try FileManager.default.copyItem(at: file, to: url) }
+        if edits.isEmpty, backdrop == nil { return try FileManager.default.copyItem(at: file, to: url) }
         guard let source = CGImageSourceCreateWithURL(file as CFURL, nil) else { throw CocoaError(.fileReadCorruptFile) }
-        try GIF.write((0..<CGImageSourceGetCount(source)).compactMap {
+        try GIF.write((edits.trim.map(Range.init) ?? 0..<CGImageSourceGetCount(source)).compactMap {
             CGImageSourceCreateImageAtIndex(source, $0, nil)?.rendering(edits.annotations, crop: edits.crop, backdrop: backdrop)
         }, to: url)
     }
@@ -79,5 +84,18 @@ enum ImageExport {
         else { throw CocoaError(.fileWriteUnknown) }
         CGImageDestinationAddImage(destination, image, nil)
         guard CGImageDestinationFinalize(destination) else { throw CocoaError(.fileWriteUnknown) }
+    }
+}
+
+extension CGImage {
+    func scaled(by scale: CGFloat) -> CGImage {
+        let size = CGSize(width: max(1, (CGFloat(width) * scale).rounded()), height: max(1, (CGFloat(height) * scale).rounded()))
+        guard let context = CGContext(data: nil, width: Int(size.width), height: Int(size.height), bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: colorSpace.flatMap { $0.model == .rgb ? $0 : nil } ?? CGColorSpace(name: CGColorSpace.sRGB)!,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return self }
+        context.interpolationQuality = .high
+        context.draw(self, in: CGRect(origin: .zero, size: size))
+        return context.makeImage() ?? self
     }
 }

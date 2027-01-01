@@ -2,6 +2,25 @@
 
 Newest first. Each: what was decided, why, and what was rejected.
 
+## 2026-12-29 · Private Info: patterns, leaning toward hiding
+- **Decision:** a button in Blur's options reads the whole picture and hides emails, phone numbers, card numbers and API
+  keys, each as its own blur or erase. A number that only looks like a phone or a card is hidden too. Blur blocks are at
+  least half the text's height, so large letters don't stay readable at a low strength.
+- **Why:** a wrong guess is one Delete away; a missed one gets shared. The notice always asks to check the picture.
+- **Rejected:** names, addresses and passwords (no shape to go by, so the button would promise too much); checking card
+  numbers' checksum (one misread digit and the card stays visible); every frame of a GIF (up to 300 reads).
+
+## 2026-12-29 · GIF trim is an edit, like the crop
+- **Decision:** `SavedEdits.trim` holds the frames kept; the file keeps all of them. Handles sit in the playback bar.
+- **Rejected:** rewriting the recording (can't be undone, and re-encodes it twice once it's drawn on).
+
+## 2026-12-29 · Export at 1× only halves captures known to be Retina
+- **Decision:** one switch (`exportsAt1x`), in Settings and as a click on the picture's size. The scale is taken at capture
+  time and kept in the file name as `@2x`.
+- **Why:** with a Retina and a 1× screen side by side, halving everything would ruin the captures from the 1× one.
+- **Rejected:** the density metadata in the file (`screencapture` writes none, checked on macOS 15.7; adding it means
+  re-encoding every capture); a choice asked on each export.
+
 ## 2026-12-29 · Report keeps writing key presses to the system log
 - **Decision:** `BugReport` logs the editor's key codes readably, also while text is typed on a capture. Kept on purpose.
 - **Why:** a key that misbehaves couldn't be found otherwise, and nothing leaves the Mac: Shortty never sends the log anywhere.

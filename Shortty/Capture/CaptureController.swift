@@ -79,16 +79,17 @@ final class CaptureController {
     static func deliver(_ image: CGImage, file: URL? = CaptureHistory.shared.latest, pasteboard: NSPasteboard = .general) {
         let settings = AppSettings.shared
         let gif = file?.pathExtension == "gif" ? file : nil
+        let exported = ImageExport.sized(image, retina: file?.isRetina == true)
         var done: [String] = []
         var saveFailed = false
         do {
             if settings.copyAfterCapture {
-                if let gif { try ImageExport.copyGIF(gif, to: pasteboard) } else { ImageExport.copy(image, to: pasteboard) }
+                if let gif { try ImageExport.copyGIF(gif, to: pasteboard) } else { ImageExport.copy(exported, to: pasteboard) }
                 done.append(ImageExport.copiedNotice)
             }
             if settings.saveAfterCapture {
                 let folder = settings.saveFolder
-                done.append(ImageExport.savedNotice(try gif.map { try ImageExport.saveGIF($0, to: folder) } ?? ImageExport.save(image, to: folder)))
+                done.append(ImageExport.savedNotice(try gif.map { try ImageExport.saveGIF($0, to: folder) } ?? ImageExport.save(exported, to: folder)))
             }
         } catch {
             done.append("Couldn't save: \(error.localizedDescription)")

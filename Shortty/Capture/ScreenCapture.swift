@@ -104,7 +104,11 @@ enum ScreenCapture {
             image = image.drawing(pointer, over: rect)
             try? ImageExport.writePNG(image, to: url) // the history keeps what the editor shows
         }
-        if keepInHistory { CaptureHistory.shared.keep(url) }
+        if keepInHistory {
+            // A window picked with a click has no known area: go by the screen it was clicked on.
+            let screen = NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) }
+            CaptureHistory.shared.keep(url, retina: rect.map(image.isRetina(of:)) ?? (screen?.backingScaleFactor == 2))
+        }
         return image
     }
 
@@ -200,6 +204,9 @@ extension CGImage {
               let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
         return CGImageSourceCreateImageAtIndex(source, 0, nil)
     }
+
+    /// This image is `rect` (points) of a screen: does it have two pixels per point?
+    func isRetina(of rect: CGRect) -> Bool { CGFloat(width) > rect.width * 1.5 }
 
     /// `pointer` drawn where it was, this image being `rect` (global AppKit coordinates) of the screen.
     func drawing(_ pointer: ScreenCapture.Pointer, over rect: CGRect) -> CGImage {

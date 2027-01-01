@@ -37,6 +37,8 @@ private struct QuickCardView: View {
     let file: URL?
     @State private var hovering = false
     private var gif: URL? { file?.pathExtension == "gif" ? file : nil }
+    private var retina: Bool { file?.isRetina == true }
+    private var exported: CGImage { ImageExport.sized(image, retina: retina) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -53,7 +55,7 @@ private struct QuickCardView: View {
             .frame(maxWidth: .infinity, maxHeight: 170)
             .clipShape(RoundedRectangle(cornerRadius: 6))
             .overlay(DragSource(onClick: { _ in edit() }) {
-                (try? gif.map { try ImageExport.temporaryGIF($0) } ?? ImageExport.temporaryFile(image)).map { [$0] } ?? []
+                (try? gif.map { try ImageExport.temporaryGIF($0) } ?? ImageExport.temporaryFile(exported)).map { [$0] } ?? []
             })
             .help("Click to edit, or drag into any app")
             HStack(spacing: 6) {
@@ -87,13 +89,13 @@ private struct QuickCardView: View {
     }
 
     private func pin() {
-        PinWindow.pin(image, near: QuickCard.frame)
+        PinWindow.pin(image, retina: retina, near: QuickCard.frame)
         QuickCard.dismiss()
     }
 
     private func copy() {
         do {
-            if let gif { try ImageExport.copyGIF(gif) } else { ImageExport.copy(image) }
+            if let gif { try ImageExport.copyGIF(gif) } else { ImageExport.copy(exported) }
             finish(ImageExport.copiedNotice) {}
         } catch {
             finish("Couldn't copy: \(error.localizedDescription)") {}
@@ -103,7 +105,7 @@ private struct QuickCardView: View {
     private func save() {
         do {
             let folder = AppSettings.shared.saveFolder
-            let url = try gif.map { try ImageExport.saveGIF($0, to: folder) } ?? ImageExport.save(image, to: folder)
+            let url = try gif.map { try ImageExport.saveGIF($0, to: folder) } ?? ImageExport.save(exported, to: folder)
             finish(ImageExport.savedNotice(url)) {}
         } catch {
             finish("Couldn't save: \(error.localizedDescription)") {}
