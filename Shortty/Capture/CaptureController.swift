@@ -14,17 +14,20 @@ final class CaptureController {
 
     private init() {}
 
-    func perform(_ action: CaptureAction) {
-        if action == .reopen { return EditorWindowController.shared.reopen() }
+    /// Returns the capture under way, for a caller that waits for it; nil when none was started.
+    @discardableResult
+    func perform(_ action: CaptureAction) -> Task<Void, Never>? {
+        if action == .reopen { EditorWindowController.shared.reopen(); return nil }
         guard task == nil else { // one capture at a time; a GIF shortcut again stops the recording
             if isRecording, action.isGIF { cancel() }
-            return
+            return nil
         }
         task = Task {
             await run(action)
             countdown = nil
             task = nil
         }
+        return task
     }
 
     func cancel() { task?.cancel() }

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The editor: the same parts in one of four arrangements (Settings → Layout), with recent captures along the bottom.
+/// The editor: the same parts in one of five arrangements (Settings → Layout), with recent captures along the bottom.
 struct EditorView: View {
     @Bindable var model: EditorModel
     var history = CaptureHistory.shared
@@ -30,19 +30,38 @@ struct EditorView: View {
                 }
             case .canvasFirst:
                 canvas(layout).overlay { FloatingChrome(model: model) }
+            case .guided:
+                GuidedBar(model: model).zIndex(2)
+                HStack(spacing: 0) {
+                    NamedToolRail(model: model).zIndex(1)
+                    VStack(spacing: 0) {
+                        GuidedOptions(model: model)
+                        canvas(layout)
+                        bottomBars
+                    }
+                }
             }
-            if model.isGIF { PlaybackBar(model: model) }
-            if settings.showsHistory, !history.items.isEmpty {
-                HistoryStrip(model: model, history: history)
-            }
+            if layout != .guided { bottomBars } // there, beside the tools
         }
-        .frame(minWidth: layout.minWidth, minHeight: 320)
+        .frame(minWidth: layout.minWidth, minHeight: layout.minHeight)
         .background(Theme.chrome) // also behind the title bar, which Canvas first leaves bare
+        .onChange(of: layout) {
+            if [.backdrop, .insert].contains(model.tool) { model.tool = .select } // only Guided has these as tools
+        }
+    }
+
+    @ViewBuilder private var bottomBars: some View {
+        if model.isGIF { PlaybackBar(model: model) }
+        if settings.showsHistory, !history.items.isEmpty {
+            HistoryStrip(model: model, history: history)
+        }
     }
 
     private func canvas(_ layout: EditorLayout) -> some View {
         EditorCanvas(model: model)
-            .background(Image(nsImage: Theme.checkerboard).resizable(resizingMode: .tile))
+            .background {
+                if layout == .guided { Color(white: 0.09) } else { Image(nsImage: Theme.checkerboard).resizable(resizingMode: .tile) }
+            }
             .overlay { SelectionBarOverlay(model: model) }
             .overlay(alignment: .bottom) {
                 if let toast = model.toast {
@@ -65,8 +84,12 @@ extension EditorLayout {
         case .twoRows: 1000
         case .sidebars: 760
         case .canvasFirst: 680
+        case .guided: 1020
         }
     }
+
+    /// The shortest one; Guided's is as tall as its tools.
+    var minHeight: CGFloat { self == .guided ? 622 : 320 }
 
     /// Room the bars take around the picture, for sizing the window to a new capture.
     var chrome: CGSize {
@@ -75,6 +98,7 @@ extension EditorLayout {
         case .twoRows: CGSize(width: 0, height: 92)
         case .sidebars: CGSize(width: 54 + 250, height: 44)
         case .canvasFirst: .zero
+        case .guided: CGSize(width: NamedToolRail.width, height: 48 + 42)
         }
     }
 }
@@ -347,6 +371,217 @@ extension View {
         background(RoundedRectangle(cornerRadius: cornerRadius).fill(Theme.chrome))
             .overlay(RoundedRectangle(cornerRadius: cornerRadius).strokeBorder(.white.opacity(0.1)))
             .shadow(color: .black.opacity(0.35), radius: 10, y: 4)
+    }
+}
+
+/// Guided: capture, undo, size and zoom, then what you do with the picture, each with its name.
+private struct GuidedBar: View {
+    @Bindable var model: EditorModel
+    @State private var capturing = false
+
+    var body: some View {
+        HStack(spacing: 6) {
+            ToolButton(icon: .area, title: "New Capture", tooltip: nil, selected: true) { capturing.toggle() }
+                .popover(isPresented: $capturing, arrowEdge: .bottom) { CapturePanel { model.onNewCapture?($0) } }
+                .padding(.trailing, 4)
+            ToolButton(icon: .undo, tooltip: "Undo", shortcut: "⌘Z") { model.undo() }.disabled(!model.canUndo).opacity(model.canUndo ? 1 : 0.35)
+            ToolButton(icon: .redo, tooltip: "Redo", shortcut: "⌘⇧Z") { model.redo() }.disabled(!model.canRedo).opacity(model.canRedo ? 1 : 0.35)
+            Spacer()
+            SizeStat(model: model).padding(.trailing, 10)
+            ToolButton(icon: .minus, tooltip: "Zoom out", shortcut: "⌘-") { model.zoomOut() }
+            Stat(value: "\(Int((model.displayedZoom * 100).rounded()))%", label: "Zoom", tooltip: "Fit to window", shortcut: "⌘0") { model.zoomToFit() }
+            ToolButton(icon: .plus, tooltip: "Zoom in", shortcut: "⌘+") { model.zoomIn() }
+            Spacer()
+            DragHandle(model: model, title: "Drag Out")
+            ToolButton(icon: .pin, title: "Pin", tooltip: "Pin to screen") { model.pin() }.padding(.trailing, 4)
+            PanelButton(title: "Save") { model.save() }
+                .help("Save to \(AppSettings.shared.saveFolder.lastPathComponent)  ⌘S")
+            PanelButton(title: "Copy", prominent: true) { model.copy() }
+                .help("Copy  ⌘C")
+        }
+        .padding(.horizontal, 12)
+        .frame(height: 48)
+        .background(Theme.chrome)
+    }
+}
+
+/// Guided's tools by what they're for. Shape and Copy Text stand for two each; their options switch between them.
+private let guidedTools: [(title: String, tools: [(tools: [EditorModel.Tool], icon: IconKind, name: String, key: String)])] = [
+    ("", [([.select], .cursor, "Select", "V")]),
+    ("Draw", [([.pencil], .pencil, "Pencil", "P"), ([.arrow], .arrow, "Arrow", "A"), ([.text], .text, "Text", "T"),
+              ([.rectangle, .ellipse], .rectangle, "Shape", "R"), ([.step], .step, "Steps", "N")]),
+    ("Focus", [([.blur], .blur, "Blur", "B"), ([.spotlight], .spotlight, "Spotlight", "S"), ([.magnifier], .magnifier, "Magnifier", "M")]),
+    ("Grab text", [([.copyText, .recognizeText], .copyText, "Copy Text", "Y"), ([.textCard], .textCard, "Text Card", "K")]),
+    ("Picture", [([.crop], .crop, "Crop", "C"), ([.backdrop], .backdrop, "Backdrop", "G"), ([.ruler], .ruler, "Ruler", "U"),
+                 ([.insert], .insertImage, "Insert", "I")]),
+]
+
+/// Guided: every tool with its name and key, folded to icons with the arrow at the bottom. Remembers which.
+private struct NamedToolRail: View {
+    static var width: CGFloat { UserDefaults.standard.bool(forKey: foldedKey) ? 46 : 160 }
+    private static let foldedKey = "toolNamesHidden"
+
+    @Bindable var model: EditorModel
+    @AppStorage(foldedKey) private var folded = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            ForEach(guidedTools, id: \.title) { group in
+                if !group.title.isEmpty {
+                    if folded {
+                        ChromeDivider(axis: .vertical).frame(maxWidth: .infinity).padding(.vertical, 5)
+                    } else {
+                        Text(group.title).font(.system(size: 11, weight: .semibold)).foregroundStyle(.white.opacity(0.5))
+                            .padding(.leading, 8)
+                            .frame(height: 24, alignment: .bottomLeading)
+                            .padding(.bottom, 2)
+                    }
+                }
+                ForEach(group.tools, id: \.key) { item in
+                    let selected = item.tools.contains(model.tool)
+                    let pick = { model.tool = selected ? model.tool : item.tools[0] }
+                    if folded {
+                        ToolButton(icon: item.icon, tooltip: item.name, shortcut: item.key, selected: selected,
+                                   badge: model.showsShortcutHints ? item.key : nil, action: pick)
+                    } else {
+                        row(item.icon, item.name, item.key, selected: selected, action: pick)
+                    }
+                }
+            }
+            Spacer(minLength: 0)
+            HoverButton { folded.toggle() } label: { hovering in
+                Icon(kind: .chevronUp, size: 12)
+                    .rotationEffect(.degrees(folded ? 90 : -90))
+                    .foregroundStyle(hovering ? Color.white : Theme.chromeText)
+                    .frame(width: 28, height: 26)
+                    .contentShape(Rectangle())
+            }
+            .help(folded ? "Show the tools' names" : "Show icons only")
+        }
+        .padding(8)
+        .frame(width: folded ? 46 : 160)
+        .background(Theme.chrome)
+        .overlay(alignment: .trailing) { Rectangle().fill(.white.opacity(0.07)).frame(width: 1) }
+        .environment(\.tooltipEdge, .trailing)
+    }
+
+    private func row(_ icon: IconKind, _ name: String, _ key: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        HoverButton(action: action) { hovering in
+            HStack(spacing: 9) {
+                Icon(kind: icon, size: 17)
+                Text(name).font(.system(size: 12, weight: .medium))
+                Spacer(minLength: 0)
+                Text(key).font(.system(size: 10.5, weight: .medium)).opacity(selected ? 0.85 : 0.5)
+            }
+            .foregroundStyle(selected || hovering ? Color.white : Theme.chromeText)
+            .padding(.horizontal, 8)
+            .frame(height: 27)
+            .background(RoundedRectangle(cornerRadius: 6).fill(selected ? Theme.accent : .white.opacity(hovering ? 0.08 : 0)))
+            .contentShape(Rectangle())
+        }
+    }
+}
+
+/// Guided: one bar over the picture with what the current tool or selection uses, in words: its style, its size, its
+/// color, or what to do next.
+private struct GuidedOptions: View {
+    @Bindable var model: EditorModel
+
+    var body: some View {
+        let tool = model.optionsTool
+        HStack(spacing: 14) {
+            Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
+            if !model.group.isEmpty {
+                hint("Move, recolor or delete them together")
+            } else {
+                style(for: tool)
+                if model.showsOptions, model.showsWidthSlider { WidthSlider(model: model, named: true) }
+                if tool == .blur { PrivateInfoButton(model: model) }
+                if [.crop, .textCard, .recognizeText].contains(tool) { ToolOptions(model: model) }
+            }
+            if !model.group.isEmpty || Self.colored.contains(tool) {
+                HStack(spacing: 6) {
+                    ForEach(Theme.palette, id: \.self) { color in
+                        Swatch(color: color, selected: model.color.hex == color.hex, size: 18) { model.setColor(color) }
+                    }
+                    MoreColorsButton(model: model).padding(.leading, 4)
+                }
+                .fixedSize()
+            }
+            if tool == .step, model.selection == nil { hint("Click to drop 1, 2, 3") }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 14)
+        .frame(height: 42)
+        .background(Color.black.opacity(0.25).background(Theme.chrome))
+        .overlay(alignment: .top) { Rectangle().fill(.white.opacity(0.07)).frame(height: 1) }
+    }
+
+    private static let colored: [EditorModel.Tool] = [.pencil, .arrow, .text, .rectangle, .ellipse, .step, .spotlight, .magnifier]
+
+    private var title: String {
+        if !model.group.isEmpty { return "\(model.group.count) selected" }
+        if model.selectedAnnotation?.isImage == true { return "Picture" }
+        return guidedTools.flatMap(\.tools).first { $0.tools.contains(model.optionsTool) }?.name ?? ""
+    }
+
+    @ViewBuilder private func style(for tool: EditorModel.Tool) -> some View {
+        switch tool {
+        case .select:
+            hint(model.selection == nil ? "Click anything to change it. Drag over empty space to pick several, double-click to type." : "Drag a corner to resize it")
+        case .arrow:
+            Segments(items: ArrowStyle.allCases, selected: model.arrowStyle) { ArrowGlyph(style: $0).help($0.title) } action: { model.setArrowStyle($0) }
+        case .text:
+            Segments(items: TextStyle.allCases, selected: model.textStyle) { word($0 == .plain ? "Plain" : $0.title) } action: { model.setTextStyle($0) }
+        case .rectangle, .ellipse, .spotlight, .magnifier:
+            let shape: AreaShape = switch tool {
+            case .spotlight: model.spotlightShape
+            case .magnifier: model.magnifierShape
+            default: tool == .ellipse ? .ellipse : .rectangle
+            }
+            Segments(items: AreaShape.allCases, selected: shape) { word($0 == .rectangle ? "Rectangle" : "Ellipse") } action: { model.setAreaShape($0) }
+        case .blur:
+            let erases = !model.redactStyle.usesStrength, textOnly = model.redactStyle.textOnly
+            Segments(items: [false, true], selected: erases) { word($0 ? "Erase" : "Blur") } action: { model.setRedactStyle(RedactStyle(erases: $0, textOnly: textOnly)) }
+            Segments(items: [false, true], selected: textOnly) { word($0 ? "Only the text" : "Whole area") } action: { model.setRedactStyle(RedactStyle(erases: erases, textOnly: $0)) }
+        case .copyText, .recognizeText:
+            Segments(items: [EditorModel.Tool.copyText, .recognizeText], selected: tool) { word($0 == .copyText ? "An area" : "Exact words") } action: { model.tool = $0 }
+            if tool == .copyText { hint("Drag over it. Lists and paragraphs are kept") }
+        case .ruler:
+            Segments(items: [RulerPixels.Axes.both, .horizontal, .vertical], selected: model.rulerAxes) {
+                word($0 == .both ? "Both ways" : $0 == .horizontal ? "Across" : "Down")
+            } action: { model.rulerAxes = $0 }
+            hint("Point at a gap, a button or a letter")
+        case .backdrop:
+            BackdropOptions(model: model, compact: true)
+            if model.backdrop == nil { hint("Pick a color to set the picture on a card") }
+        case .insert:
+            hint("Add another picture on top")
+            PanelButton(title: "Paste") { model.pasteImages() }
+            PanelButton(title: "Choose from Finder…") { model.chooseImages() }
+            PanelButton(title: "Capture New Area…") { model.onInsertCapture?() }
+        default:
+            EmptyView()
+        }
+    }
+
+    private func word(_ text: String) -> some View {
+        Text(text).font(.system(size: 11, weight: .medium)).padding(.horizontal, 8).fixedSize()
+    }
+
+    private func hint(_ text: String) -> some View {
+        Text(text).font(.system(size: 12)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
+    }
+}
+
+/// Any other color: the sliders, hex field and eyedropper behind a button.
+private struct MoreColorsButton: View {
+    @Bindable var model: EditorModel
+    @State private var open = false
+
+    var body: some View {
+        PanelButton(title: "More") { open.toggle() }
+            .popover(isPresented: $open, arrowEdge: .bottom) { RGBPicker(model: model).padding(12).frame(width: 176) }
     }
 }
 
@@ -633,7 +868,7 @@ struct HistoryStrip: View {
 }
 
 /// Shows the capture with its edits (its saved preview) when there are any; `revision` reloads it after a save.
-private struct HistoryThumb: View {
+struct HistoryThumb: View {
     let url: URL
     let current: Bool
     let picked: Bool
@@ -745,6 +980,7 @@ struct HoverButton<Label: View>: View {
 /// `badge` shows the button's key while ⌘ is held.
 struct ToolButton: View {
     let icon: IconKind
+    var title: String? = nil
     let tooltip: String?
     var shortcut: String? = nil
     var selected = false
@@ -753,9 +989,8 @@ struct ToolButton: View {
 
     var body: some View {
         HoverButton(action: action) { hovering in
-            Icon(kind: icon)
+            IconLabel(icon: icon, title: title)
                 .foregroundStyle(selected || hovering ? Color.white : Theme.chromeText)
-                .frame(width: 28, height: 28)
                 .background(RoundedRectangle(cornerRadius: 6).fill(.white.opacity(selected ? 0.16 : hovering ? 0.08 : 0)))
                 .overlay(alignment: .bottomTrailing) {
                     if let badge {
@@ -771,6 +1006,22 @@ struct ToolButton: View {
                 }
                 .tooltip(tooltip, shortcut: shortcut, visible: hovering)
         }
+    }
+}
+
+/// A chrome button's icon, with its name where there's room for it (Guided).
+struct IconLabel: View {
+    let icon: IconKind
+    var title: String? = nil
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Icon(kind: icon)
+            if let title { Text(title).font(.system(size: 12, weight: .medium)).fixedSize() }
+        }
+        .padding(.horizontal, title == nil ? 0 : 8)
+        .frame(width: title == nil ? 28 : nil, height: 28)
+        .contentShape(Rectangle())
     }
 }
 
@@ -931,22 +1182,14 @@ private struct ToolOptions: View {
     var body: some View {
         let stack = vertical ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(spacing: 12))
         stack {
-            if model.showsWidthSlider {
-                TrackSlider(value: Binding(get: { model.currentWidth }, set: { model.setWidth($0, undoable: false) }),
-                            range: model.currentWidthRange, track: Wedge().fill(.white.opacity(0.22)).frame(height: 10)) {
-                    model.liveChange($0) // one undo step per drag
-                }
-                .frame(width: 96, height: 22)
-                .help(sliderHelp)
-            }
+            if model.showsWidthSlider { WidthSlider(model: model) }
 
             switch model.optionsTool {
             case .blur:
                 Segments(items: RedactStyle.allCases, selected: model.redactStyle) { style in
                     Text(style.title).font(.system(size: 11, weight: .medium)).padding(.horizontal, 7)
                 } action: { model.setRedactStyle($0) }
-                PanelButton(title: model.privateSearch == nil ? "Private Info" : "Looking…") { model.hidePrivateInfo() }
-                    .help("Find emails, phone numbers, card numbers and API keys in the picture, and hide them")
+                PrivateInfoButton(model: model)
             case .spotlight, .magnifier:
                 Segments(items: AreaShape.allCases, selected: model.optionsTool == .spotlight ? model.spotlightShape : model.magnifierShape) { shape in
                     Icon(kind: shape.icon, size: 16).frame(width: 26)
@@ -996,7 +1239,29 @@ private struct ToolOptions: View {
         padding(.horizontal, 12).padding(.vertical, 8).floatingPanel()
     }
 
-    private var sliderHelp: String {
+    private func hint(_ text: String) -> some View {
+        Text(text).font(.system(size: 12)).foregroundStyle(Theme.chromeText)
+    }
+}
+
+/// Thickness, or what that is for the tool at hand.
+private struct WidthSlider: View {
+    @Bindable var model: EditorModel
+    var named = false
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if named { Text(name).font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.55)).fixedSize() }
+            TrackSlider(value: Binding(get: { model.currentWidth }, set: { model.setWidth($0, undoable: false) }),
+                        range: model.currentWidthRange, track: Wedge().fill(.white.opacity(0.22)).frame(height: 10)) {
+                model.liveChange($0) // one undo step per drag
+            }
+            .frame(width: 96, height: 22)
+            .help(name)
+        }
+    }
+
+    private var name: String {
         switch model.optionsTool {
         case .text: "Text size"
         case .blur: "Blur strength"
@@ -1005,9 +1270,14 @@ private struct ToolOptions: View {
         default: "Thickness"
         }
     }
+}
 
-    private func hint(_ text: String) -> some View {
-        Text(text).font(.system(size: 12)).foregroundStyle(Theme.chromeText)
+private struct PrivateInfoButton: View {
+    @Bindable var model: EditorModel
+
+    var body: some View {
+        PanelButton(title: model.privateSearch == nil ? "Private Info" : "Looking…") { model.hidePrivateInfo() }
+            .help("Find emails, phone numbers, card numbers and API keys in the picture, and hide them")
     }
 }
 
@@ -1029,9 +1299,10 @@ struct PanelButton: View {
 }
 
 /// A row of mutually exclusive choices (Blur / Blur Text / …, rectangle / ellipse, arrow and text styles).
-private struct Segments<Item: Hashable, Label: View>: View {
+struct Segments<Item: Hashable, Label: View>: View {
     let items: [Item]
     let selected: Item
+    var height: CGFloat = 22
     @ViewBuilder let label: (Item) -> Label
     let action: (Item) -> Void
 
@@ -1040,7 +1311,7 @@ private struct Segments<Item: Hashable, Label: View>: View {
             ForEach(items, id: \.self) { item in
                 HoverButton { action(item) } label: { hovering in
                     label(item)
-                        .frame(height: 22)
+                        .frame(height: height)
                         .foregroundStyle(item == selected || hovering ? Color.white : Theme.chromeText)
                         .background(RoundedRectangle(cornerRadius: 5).fill(.white.opacity(item == selected ? 0.18 : hovering ? 0.08 : 0)))
                 }
@@ -1171,11 +1442,11 @@ private struct InsertImageButton: View {
                 VStack(alignment: .leading, spacing: 2) {
                     MenuRow(title: "Paste from Clipboard", shortcut: "⌘V") {
                         open = false
-                        if model.insertImages(from: .general) == 0 { model.toast = "No picture on the clipboard" }
+                        model.pasteImages()
                     }
                     MenuRow(title: "Choose from Finder…", shortcut: nil) {
                         open = false
-                        chooseFromFinder()
+                        model.chooseImages()
                     }
                     MenuRow(title: "Capture New Area…", shortcut: nil) {
                         open = false
@@ -1186,8 +1457,14 @@ private struct InsertImageButton: View {
                 .frame(width: 220)
             }
     }
+}
 
-    private func chooseFromFinder() {
+private extension EditorModel {
+    func pasteImages() {
+        if insertImages(from: .general) == 0 { toast = "No picture on the clipboard" }
+    }
+
+    func chooseImages() {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.image]
         panel.allowsMultipleSelection = true
@@ -1197,7 +1474,7 @@ private struct InsertImageButton: View {
             guard response == .OK else { return }
             let pictures = panel.urls.compactMap { CGImage.load(from: $0) }
             for (i, picture) in pictures.enumerated() {
-                model.insertImage(picture, centeredAt: CGPoint(x: model.image.bounds.midX + CGFloat(i) * 24, y: model.image.bounds.midY + CGFloat(i) * 24))
+                self.insertImage(picture, centeredAt: CGPoint(x: self.image.bounds.midX + CGFloat(i) * 24, y: self.image.bounds.midY + CGFloat(i) * 24))
             }
         }
     }
@@ -1240,22 +1517,18 @@ private struct BackdropButton: View {
     }
 }
 
-/// Pick a gradient (or None), then its padding, corners and shadow.
+/// Pick a gradient (or None), then its padding, corners and shadow. `compact`: all in one row (Guided).
 private struct BackdropOptions: View {
     @Bindable var model: EditorModel
+    var compact = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            LazyVGrid(columns: Array(repeating: GridItem(.fixed(64), spacing: 8), count: 3), spacing: 8) { // None + 8 gradients = 3×3
-                BackdropSwatch(colors: nil, name: "None", selected: model.backdrop == nil) { model.backdrop = nil }
-                ForEach(Backdrop.presets.indices, id: \.self) { index in
-                    BackdropSwatch(colors: Backdrop.presets[index].colors, name: Backdrop.presets[index].name,
-                                   selected: model.backdrop?.preset == index) {
-                        var backdrop = model.backdrop ?? Backdrop()
-                        backdrop.preset = index
-                        model.backdrop = backdrop
-                    }
-                }
+        let stack = compact ? AnyLayout(HStackLayout(spacing: 12)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+        stack {
+            if compact {
+                HStack(spacing: 5) { swatches }
+            } else {
+                LazyVGrid(columns: Array(repeating: GridItem(.fixed(64), spacing: 8), count: 3), spacing: 8) { swatches } // None + 8 gradients = 3×3
             }
             if model.backdrop != nil {
                 setting("Padding", \.padding, Backdrop.paddingRange)
@@ -1265,13 +1538,26 @@ private struct BackdropOptions: View {
         }
     }
 
+    @ViewBuilder private var swatches: some View {
+        BackdropSwatch(colors: nil, name: "None", selected: model.backdrop == nil, compact: compact) { model.backdrop = nil }
+        ForEach(Backdrop.presets.indices, id: \.self) { index in
+            BackdropSwatch(colors: Backdrop.presets[index].colors, name: Backdrop.presets[index].name,
+                           selected: model.backdrop?.preset == index, compact: compact) {
+                var backdrop = model.backdrop ?? Backdrop()
+                backdrop.preset = index
+                model.backdrop = backdrop
+            }
+        }
+    }
+
     private func setting(_ title: String, _ key: WritableKeyPath<Backdrop, CGFloat>, _ range: ClosedRange<CGFloat>) -> some View {
-        HStack(spacing: 10) {
-            Text(title).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary).frame(width: 56, alignment: .leading)
+        HStack(spacing: compact ? 6 : 10) {
+            Text(title).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary).fixedSize()
+                .frame(width: compact ? nil : 56, alignment: .leading)
             TrackSlider(value: Binding(get: { model.backdrop?[keyPath: key] ?? range.lowerBound },
                                        set: { model.backdrop?[keyPath: key] = $0 }),
                         range: range, step: (range.upperBound - range.lowerBound) / 100, track: Wedge().fill(.white.opacity(0.22)).frame(height: 10)) { _ in }
-                .frame(height: 22)
+                .frame(width: compact ? 72 : nil, height: 22)
                 .help(title)
         }
     }
@@ -1281,6 +1567,7 @@ private struct BackdropSwatch: View {
     let colors: [Color]?
     let name: String
     let selected: Bool
+    let compact: Bool
     let action: () -> Void
 
     var body: some View {
@@ -1288,13 +1575,13 @@ private struct BackdropSwatch: View {
             ZStack {
                 if let colors {
                     RoundedRectangle(cornerRadius: 6).fill(LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing))
-                    RoundedRectangle(cornerRadius: 2).fill(Color(white: 0.15)).frame(width: 32, height: 20) // the "screenshot"
+                    if !compact { RoundedRectangle(cornerRadius: 2).fill(Color(white: 0.15)).frame(width: 32, height: 20) } // the "screenshot"
                 } else {
                     RoundedRectangle(cornerRadius: 6).fill(Color(white: 0.2))
                     Text("None").font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary)
                 }
             }
-            .frame(width: 64, height: 40)
+            .frame(width: !compact ? 64 : colors == nil ? 40 : 28, height: compact ? 22 : 40)
             .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.white.opacity(selected ? 0.95 : hovering ? 0.5 : 0.12), lineWidth: selected ? 2 : 1))
         }
         .help(name)

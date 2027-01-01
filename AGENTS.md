@@ -29,9 +29,9 @@ xcodebuild -project Shortty.xcodeproj -scheme Shortty -configuration Debug -dest
 | Path | What lives there |
 |---|---|
 | `Shortty/App` | Entry point and menu bar menu, `AppDelegate` + `AppPresence` (regular app while a titled window is open, menu bar only otherwise), `AppSettings` (UserDefaults-backed, `@Observable`) |
-| `Shortty/Capture` | `CaptureAction` (menu items + shortcut defaults), `CaptureController` (lazy countdown flow), `ScreenCapture` (`/usr/sbin/screencapture`; `Recording` is a video in progress), `GIF` (a recording → looping GIF with ImageIO, frame sizing pure and tested; kept in the history as `<capture>.gif`), `CaptureHistory` (recent captures in Caches, 20 by default and up to 50, each with its saved edits as `<capture>.json`; reopen and the history strip), `RegionSelector` (area-picking overlay + countdown outline + `OverlayPanel`, the borderless panel the toast, scroll HUD and pin window share), `ScrollCapture` (session + panel), `ScrollStitcher` (frame stitching, pure and tested), `TextCapture` (text/QR to clipboard), `FloatingToast` (notice without the editor) |
+| `Shortty/Capture` | `CaptureAction` (menu items + shortcut defaults), `CaptureController` (lazy countdown flow), `ScreenCapture` (`/usr/sbin/screencapture`; `Recording` is a video in progress), `GIF` (a recording → looping GIF with ImageIO, frame sizing pure and tested; kept in the history as `<capture>.gif`), `CaptureHistory` (recent captures in Caches, 20 by default and up to 50, each with its saved edits as `<capture>.json`; reopen and the history strip), `RegionSelector` (area-picking overlay + countdown outline + `OverlayPanel`, the borderless panel the toast, scroll HUD and pin window share), `ScrollCapture` (session + panel), `ScrollStitcher` (frame stitching, pure and tested), `TextCapture` (text/QR to clipboard), `CapturePanel` (Guided's capture panel: `CaptureMode`, then what to capture), `FloatingToast` (notice without the editor) |
 | `Shortty/Hotkey` | `Hotkey` value type, `HotkeyManager` (Carbon global hotkeys, no Accessibility permission needed) |
-| `Shortty/Editor` | `EditorModel` (state, undo), `Annotation` (shapes, hit test, transforms, drawing), `Arrow` (curve + 4 styles), `Text` (`TextBox` layout shared by drawing, hit test and editor), `Effects` (blur/erase, spotlight dim, magnifier), `Ruler` (same-color runs through a pixel, for the Ruler tool), `TextRecognition` (Vision line boxes for Blur Text; the tiled search behind Private Info; Capture Text's and Copy Text's reading; Text Card's colored lines), `PrivateInfo` (what counts as private in a line of text, pure and tested), `PlainText` (recognized lines → text with `- ` lists and paragraph gaps, pure and tested), `TextCard` + `TextCardPanel` (draw the card; tune it in a sheet before it opens as a new capture), `DragHandle`, `BugReport` (last events kept in memory; Report records and saves them), `PinWindow`, `Backdrop` (gradient card), `EditorCanvas` (NSScrollView zoom + mouse state machine + inline text editor + Live Text overlay), `EditorView` (the four layouts from shared parts: tool/output buttons, `ToolOptions`, color and backdrop pickers, selection bar, history strip), `QuickCard` (after-capture card), `Icons`, `Theme` |
+| `Shortty/Editor` | `EditorModel` (state, undo), `Annotation` (shapes, hit test, transforms, drawing), `Arrow` (curve + 4 styles), `Text` (`TextBox` layout shared by drawing, hit test and editor), `Effects` (blur/erase, spotlight dim, magnifier), `Ruler` (same-color runs through a pixel, for the Ruler tool), `TextRecognition` (Vision line boxes for Blur Text; the tiled search behind Private Info; Capture Text's and Copy Text's reading; Text Card's colored lines), `PrivateInfo` (what counts as private in a line of text, pure and tested), `PlainText` (recognized lines → text with `- ` lists and paragraph gaps, pure and tested), `TextCard` + `TextCardPanel` (draw the card; tune it in a sheet before it opens as a new capture), `DragHandle`, `BugReport` (last events kept in memory; Report records and saves them), `PinWindow`, `Backdrop` (gradient card), `EditorCanvas` (NSScrollView zoom + mouse state machine + inline text editor + Live Text overlay), `EditorView` (the five layouts from shared parts: tool/output buttons, `ToolOptions`, color and backdrop pickers, selection bar, history strip), `QuickCard` (after-capture card), `Icons`, `Theme` |
 | `Shortty/Settings` | Settings tabs and the shortcut recorder |
 | `Scripts` | install, signing cert, icon renderer, self-check, `make-dmg.sh` (release disk image), `make-dmg-background.swift` (its window artwork) |
 | `Design/AppIcon.svg` | App icon source → `swift Scripts/make-icon.swift` |
@@ -69,17 +69,17 @@ Every change is the smallest one that fully works. In order: don't build it; reu
    Its values must be `Codable`: shapes are saved with each history capture (`SavedEdits`).
 3. In `EditorCanvas`, create the shape in `mouseDown` and update it in `update(to:shift:pointerMoved:)`. Add grips if the 8-box handles don't fit.
 4. Give it a default thickness in `EditorModel.toolWidths` and map the shape back to it in `Annotation.tool`.
-5. Add a toolbar button (`EditorView`), an icon (`Icons.swift`, 20pt grid, 1.5pt stroke), a key in `EditorWindowController.toolKeys`, and a README row.
+5. Add a toolbar button (`EditorView`: `drawingTools`/`effectTools`, and `guidedTools` with its options in `GuidedOptions`), an icon (`Icons.swift`, 20pt grid, 1.5pt stroke), a key in `EditorWindowController.toolKeys`, and a README row.
 
 **New editor control.** Build it once as a view in `EditorView.swift`, then place it in each layout
-(`EditorToolbar`/`OptionsStrip`, `SlimBar`/`ToolRail`/`Inspector`, `FloatingChrome`). Check every layout's
+(`EditorToolbar`/`OptionsStrip`, `SlimBar`/`ToolRail`/`Inspector`, `FloatingChrome`, `GuidedBar`/`NamedToolRail`/`GuidedOptions`). Check every layout's
 snapshot (`layout-*.png`); tooltips follow `\.tooltipEdge` (below in bars, beside the rail, above the dock).
 
 **New setting.** Add a property to `AppSettings` (its `didSet` persists; load it in `init`), then add a control in `SettingsView`.
 
 **New capture action.** Add a `CaptureAction` case at the end (hotkey ids follow case order), give it a title and
 default hotkey, handle it in `CaptureController.perform`/`run`,
-add it to the menu in `ShorttyApp`, and add a row in `ShortcutsSettingsView`.
+add it to the menu in `ShorttyApp` and to a `CaptureMode` in `CapturePanel`, and add a row in `ShortcutsSettingsView`.
 
 ## Rules that bit before
 

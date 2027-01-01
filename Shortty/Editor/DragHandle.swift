@@ -5,12 +5,12 @@ import SwiftUI
 /// It hands over a temporary PNG file, or GIF (what upload boxes expect); nothing is saved to Downloads.
 struct DragHandle: View {
     let model: EditorModel
+    var title: String? = nil
     @State private var hovering = false
 
     var body: some View {
-        Icon(kind: .drag)
+        IconLabel(icon: .drag, title: title)
             .foregroundStyle(hovering ? Color.white : Theme.chromeText)
-            .frame(width: 28, height: 28)
             .background(RoundedRectangle(cornerRadius: 6).fill(.white.opacity(hovering ? 0.08 : 0)))
             .overlay(DragSource(isEditorPicture: true) { (try? model.temporaryFile()).map { [$0] } ?? [] })
             .onHover { hovering = $0 }

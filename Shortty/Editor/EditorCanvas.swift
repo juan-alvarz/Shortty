@@ -392,7 +392,7 @@ private final class CanvasView: NSView {
 
     private func cursor(for point: CGPoint) -> NSCursor {
         if let grip = grip(at: point) { return grip.cursor }
-        if model.tool == .select { return annotation(at: point) == nil ? .arrow : .openHand }
+        if [.select, .backdrop, .insert].contains(model.tool) { return annotation(at: point) == nil ? .arrow : .openHand }
         if model.tool == .text { return .iBeam }
         return .crosshair
     }
@@ -401,6 +401,7 @@ private final class CanvasView: NSView {
 
     override func mouseDown(with event: NSEvent) {
         if model.isPlaying { model.isPlaying = false } // a GIF: draw on a still frame
+        if [.backdrop, .insert].contains(model.tool) { model.tool = .select } // nothing to draw with: the press selects
         // Clicking outside the text being typed just finishes it.
         if model.editingID != nil {
             model.endEditing()
@@ -466,7 +467,7 @@ private final class CanvasView: NSView {
             case .spotlight: .spotlight(rect: CGRect(origin: point, size: .zero), shape: model.spotlightShape)
             case .magnifier: .magnifier(source: CGRect(origin: point, size: .zero), target: CGRect(origin: point, size: .zero), shape: model.magnifierShape)
             case .step: .step(center: point, tip: nil) // dragging before letting go pulls out a pointer
-            case .pencil, .select, .text, .recognizeText, .textCard, .copyText, .crop, .ruler: .stroke([point, point]) // 2 points so a click draws a dot
+            case .pencil, .select, .text, .recognizeText, .textCard, .copyText, .crop, .ruler, .backdrop, .insert: .stroke([point, point]) // 2 points so a click draws a dot
             }
             let annotation = Annotation(shape: shape, color: model.color, width: model.width(for: model.tool))
             model.annotations.append(annotation)

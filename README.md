@@ -77,7 +77,7 @@ git pull && Scripts/install.sh
 
 ## Capture
 
-Every action is in the menu bar menu, and each can have a global shortcut ([Shortcuts](#shortcuts)).
+Every action is in the menu bar menu (a panel in the [Guided](#layouts) layout), and each can have a global shortcut ([Shortcuts](#shortcuts)).
 
 | Action | What it does |
 |---|---|
@@ -160,7 +160,7 @@ Shortty also opens existing images: Finder "Open With", or `open -a Shortty imag
 
 ### Layouts
 
-Settings → General → Layout arranges the editor four ways. Switch any time; the open editor follows.
+Settings → General → Layout arranges the editor five ways. Switch any time; the open editor follows.
 
 <table>
 <tr>
@@ -187,6 +187,21 @@ Tools in a column on the left; options, colors and backdrop on the right; Copy a
 The picture fills the window. Tools sit in a floating dock at the bottom, output actions at the top right.
 </td>
 </tr>
+<tr>
+<td width="50%" valign="top">
+<img src="Design/screenshots/layout-guided.png" alt="Guided layout"><br>
+<b>Guided</b><br>
+Every tool with its name and key, grouped by what it's for, and one bar that says in words what the tool at hand can do.
+</td>
+<td width="50%" valign="top">
+<br>
+<b>Guided also changes how you capture.</b> The menu bar icon opens a panel instead of the menu: pick Photo, Timer or GIF, then
+what to capture. The countdown, the GIF length and your latest captures are in it too. <b>New Capture</b> in the editor opens
+the same panel: the editor steps aside, and comes back if you press Esc.<br><br>
+Rectangle and Ellipse are one tool there, Shape, and Recognize Text is Copy Text's "Exact words". Backdrop and Insert are in the
+tool list. The arrow at the bottom folds the names away.
+</td>
+</tr>
 </table>
 
 ### Shortcuts
@@ -200,6 +215,7 @@ lists every action with what it does. The lazy shot delay (1–30 s, default 3) 
 |---|---|
 | `V` `P` `A` `T` `R` `O` | Select, Pencil, Arrow, Text, Rectangle, Ellipse |
 | `N` `M` `B` `S` `X` `K` `Y` `C` `U` | Numbered steps, Magnifier, Blur, Spotlight, Recognize Text, Text Card, Copy Text, Crop, Ruler |
+| `G` `I` | Backdrop, Insert (Guided layout only) |
 | Return | Apply the crop box |
 | Space | Play or pause a GIF recording |
 | Shift while drawing | Pencil: straight line (add Control to snap to 45°) · Arrow: snaps to 45° · Rectangle/Ellipse: square/circle |
